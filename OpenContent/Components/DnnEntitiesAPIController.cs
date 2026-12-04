@@ -172,48 +172,27 @@ namespace Satrabel.OpenContent.Components
 
             try
             {
-                //var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 var folderManager = FolderManager.Instance;
-                string imageFolder = "OpenContent/" + (secure ? "Secure" : "") + "Files/" + module.DataModule.ModuleId;
-                if (module.Settings.Manifest.DeleteFiles)
+                int itemUserId = 0;
+                if (!string.IsNullOrEmpty(itemId))
+                    int.TryParse(itemId, out itemUserId);
+
+                string imageFolder = OpenContentUploadPathUtils.ResolveBrowseFolder(
+                    module,
+                    PortalSettings,
+                    folderManager,
+                    folder,
+                    secure,
+                    itemKey,
+                    itemUserId);
+
+                if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
+                        folderManager,
+                        PortalSettings.PortalId,
+                        module.DataModule.ModuleId,
+                        imageFolder,
+                        out var dnnFolder))
                 {
-                    if (!string.IsNullOrEmpty(itemKey))
-                    {
-                        imageFolder += "/" + itemKey;
-                    }
-                }
-                if (!string.IsNullOrEmpty(folder))
-                {
-                    imageFolder = folder.Trim('/');
-                    if (folder.Contains("[ITEMUSERFOLDER]"))
-                    {
-                        if (!string.IsNullOrEmpty(itemId))
-                        {
-                            int userId;
-                            if (int.TryParse(itemId, out userId))
-                            {
-                                var user = DotNetNuke.Entities.Users.UserController.GetUserById(PortalSettings.PortalId, userId);
-                                if (user != null)
-                                {
-                                    var userFolder = folderManager.GetUserFolder(user).FolderPath;
-                                    imageFolder = imageFolder.Replace("[ITEMUSERFOLDER]", userFolder);
-                                }
-                            }
-                        }
-                    }
-                    if (folder.Contains("[USERFOLDER]"))
-                    {
-                        if (PortalSettings.UserId > -1)
-                        {
-                            var userFolder = folderManager.GetUserFolder(PortalSettings.UserInfo).FolderPath;
-                            imageFolder = imageFolder.Replace("[USERFOLDER]", userFolder);
-                        }
-                    }
-                }
-                var dnnFolder = folderManager.GetFolder(PortalSettings.PortalId, imageFolder);
-                if (dnnFolder == null)
-                {
-                    //dnnFolder = folderManager.AddFolder(PortalSettings.PortalId, imageFolder);
                     return Request.CreateResponse(HttpStatusCode.OK, new string[0]);
                 }
 
@@ -223,7 +202,7 @@ namespace Satrabel.OpenContent.Components
                 {
                     files = files.Where(f => f.FileName.ToLower().Contains(q.ToLower()));
                 }
-                int folderLength = imageFolder.Length;
+                int folderLength = dnnFolder.FolderPath?.Length ?? 0;
                 var res = files.Select(f => new
                 {
                     id = f.FileId.ToString(),
@@ -261,15 +240,16 @@ namespace Satrabel.OpenContent.Components
             {
                 var folderManager = FolderManager.Instance;
                 var fileManager = FileManager.Instance;
-                var portalFolder = folderManager.GetFolder(PortalSettings.PortalId, d ?? "");
-                if (portalFolder == null)
+                if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
+                        folderManager,
+                        PortalSettings.PortalId,
+                        module.DataModule.ModuleId,
+                        d,
+                        out var portalFolder))
                 {
-                    // next three lines are new, but commented out because we need to decide if we realy want to do this as this input is not cleaned
-                    //if (d != null)
-                    //    portalFolder = FolderManager.Instance.AddFolder(PortalSettings.PortalId, d);
-                    //else
-                    throw new Exception($"folder {d ?? ""} does not exist");
+                    return Request.CreateResponse(HttpStatusCode.OK, new object[0]);
                 }
+
                 var files = folderManager.GetFiles(portalFolder, true);
                 if (q != "*" && !string.IsNullOrEmpty(q))
                 {
@@ -280,7 +260,7 @@ namespace Satrabel.OpenContent.Components
                     var rx = new Regex(filter, RegexOptions.IgnoreCase);
                     files = files.Where(f => rx.IsMatch(f.FileName));
                 }
-                int folderLength = d?.Length ?? 0;
+                int folderLength = portalFolder.FolderPath?.Length ?? 0;
                 var res = files.Select(f => new { value = f.FileId.ToString(), url = fileManager.GetUrl(f), text = f.Folder.Substring(folderLength).TrimStart('/') + f.FileName /*+ (string.IsNullOrEmpty(f.Folder) ? "" : " (" + f.Folder.Trim('/') + ")")*/ });
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
@@ -304,51 +284,27 @@ namespace Satrabel.OpenContent.Components
             }
             try
             {
-                //var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 var folderManager = FolderManager.Instance;
-                string filesFolder = "OpenContent/" + (secure ? "Secure" : "") + "Files/" + module.DataModule.ModuleId;
-                if (module.Settings.Manifest.DeleteFiles)
-                {
-                    if (!string.IsNullOrEmpty(itemKey))
-                    {
-                        filesFolder += "/" + itemKey;
-                    }
-                }
-                if (!string.IsNullOrEmpty(folder))
-                {
-                    filesFolder = folder;
+                int itemUserId = 0;
+                if (!string.IsNullOrEmpty(itemId))
+                    int.TryParse(itemId, out itemUserId);
 
-                    if (folder.Contains("[ITEMUSERFOLDER]"))
-                    {
-                        if (!string.IsNullOrEmpty(itemId))
-                        {
-                            int userId;
-                            if (int.TryParse(itemId, out userId))
-                            {
-                                var user = DotNetNuke.Entities.Users.UserController.GetUserById(PortalSettings.PortalId, userId);
-                                if (user != null)
-                                {
-                                    var userFolder = folderManager.GetUserFolder(user).FolderPath;
-                                    filesFolder = filesFolder.Replace("[ITEMUSERFOLDER]", userFolder);
-                                }
-                            }
-                        }
-                    }
-                    if (folder.Contains("[USERFOLDER]"))
-                    {
-                        if (PortalSettings.UserId > -1)
-                        {
-                            var userFolder = folderManager.GetUserFolder(PortalSettings.UserInfo).FolderPath;
-                            filesFolder = filesFolder.Replace("[USERFOLDER]", userFolder);
-                        }
-                    }
-
-                }
-
+                string filesFolder = OpenContentUploadPathUtils.ResolveBrowseFolder(
+                    module,
+                    PortalSettings,
+                    folderManager,
+                    folder,
+                    secure,
+                    itemKey,
+                    itemUserId);
 
                 var fileManager = FileManager.Instance;
-                var portalFolder = folderManager.GetFolder(PortalSettings.PortalId, filesFolder);
-                if (portalFolder == null)
+                if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
+                        folderManager,
+                        PortalSettings.PortalId,
+                        module.DataModule.ModuleId,
+                        filesFolder,
+                        out var portalFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new string[0]);
                 }
@@ -362,7 +318,7 @@ namespace Satrabel.OpenContent.Components
                     var rx = new Regex(filter, RegexOptions.IgnoreCase);
                     files = files.Where(f => rx.IsMatch(f.FileName));
                 }
-                int folderLength = folder?.Length ?? 0;
+                int folderLength = portalFolder.FolderPath?.Length ?? 0;
                 var res = files.Select(f => new
                 {
                     value = f.FileId.ToString(),
@@ -394,7 +350,22 @@ namespace Satrabel.OpenContent.Components
             {
                 var folderManager = FolderManager.Instance;
                 var fileManager = FileManager.Instance;
-                var portalFolder = folderManager.GetFolder(PortalSettings.PortalId, d ?? "");
+                if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
+                        folderManager,
+                        PortalSettings.PortalId,
+                        module.DataModule.ModuleId,
+                        d,
+                        out var portalFolder))
+                {
+                    return Request.CreateResponse(HttpStatusCode.OK, new
+                    {
+                        items = new object[0],
+                        total = 0,
+                        pageIndex,
+                        pageSize
+                    });
+                }
+
                 var files = folderManager.GetFiles(portalFolder, true);
                 if (q != "*" && !string.IsNullOrEmpty(q))
                 {
@@ -410,7 +381,7 @@ namespace Satrabel.OpenContent.Components
                 {
                     files = files.Skip((pageIndex - 1) * pageSize).Take(pageSize);
                 }
-                int folderLength = (d == null) ? 0 : d.Length;
+                int folderLength = portalFolder.FolderPath?.Length ?? 0;
                 var res = files.Select(f => new { id = f.FileId.ToString(), url = fileManager.GetUrl(f), text = f.Folder.Substring(folderLength).TrimStart('/') + f.FileName /*+ (string.IsNullOrEmpty(f.Folder) ? "" : " (" + f.Folder.Trim('/') + ")")*/ });
                 return Request.CreateResponse(HttpStatusCode.OK, new
                 {
@@ -669,14 +640,17 @@ namespace Satrabel.OpenContent.Components
                 rawImageUrl = rawImageUrl.Replace(PortalSettings.HomeDirectory, "");
                 var file = fileManager.GetFile(ActiveModule.PortalID, rawImageUrl);
                 string cropfolder = "OpenContent/Cropped/" + module.DataModule.ModuleId;
-                if (!string.IsNullOrEmpty(cropData.itemKey))
+                var safeItemKey = OpenContentUploadPathUtils.SanitizeItemKey(cropData.itemKey);
+                if (!string.IsNullOrEmpty(safeItemKey))
                 {
-                    cropfolder += "/" + cropData.itemKey;
+                    cropfolder += "/" + safeItemKey;
                 }
-                if (!string.IsNullOrEmpty(cropData.cropfolder))
+                cropfolder = OpenContentUploadPathUtils.ResolveCropFolderOverride(module, cropData.cropfolder, cropfolder);
+                if (!OpenContentUploadPathUtils.IsAllowedUploadPath(cropfolder, module.DataModule.ModuleId, allowUserFolderPaths: false))
                 {
-                    cropfolder = cropData.cropfolder;
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop folder.");
                 }
+
                 var userFolder = folderManager.GetFolder(PortalSettings.PortalId, cropfolder);
                 if (userFolder == null)
                 {
@@ -777,10 +751,12 @@ namespace Satrabel.OpenContent.Components
                 if (file != null)
                 {
                     string cropfolder = "OpenContent/Files/" + module.DataModule.ModuleId;
-                    if (!string.IsNullOrEmpty(cropData.cropfolder))
+                    cropfolder = OpenContentUploadPathUtils.ResolveCropFolderOverride(module, cropData.cropfolder, cropfolder);
+                    if (!OpenContentUploadPathUtils.IsAllowedUploadPath(cropfolder, module.DataModule.ModuleId, allowUserFolderPaths: false))
                     {
-                        cropfolder = cropData.cropfolder;
+                        return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop folder.");
                     }
+
                     var userFolder = folderManager.GetFolder(PortalSettings.PortalId, cropfolder);
                     if (userFolder == null)
                     {
@@ -889,11 +865,20 @@ namespace Satrabel.OpenContent.Components
                 }
                 RawImageUrl = RawImageUrl.Replace(PortalSettings.HomeDirectory, "");
                 var file = fileManager.GetFile(ActiveModule.PortalID, RawImageUrl);
-                string uploadfolder = "OpenContent/Files/" + module.DataModule.ModuleId;
-                if (!string.IsNullOrEmpty(req.uploadfolder))
+                string uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
+                    module,
+                    PortalSettings,
+                    folderManager,
+                    req.uploadfolder,
+                    secure: false,
+                    itemKey: null,
+                    itemUserId: 0,
+                    UploadFolderKind.ModuleFiles);
+                if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, module.DataModule.ModuleId, allowUserFolderPaths: true))
                 {
-                    uploadfolder = req.uploadfolder;
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid upload folder.");
                 }
+
                 var userFolder = folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
                 if (userFolder == null)
                 {

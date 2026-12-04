@@ -24,7 +24,7 @@ namespace Satrabel.OpenContent
         {
             base.OnInit(e);
             ServicesFramework.Instance.RequestAjaxScriptSupport();
-            //ServicesFramework.Instance.RequestAjaxAntiForgerySupport();
+            ServicesFramework.Instance.RequestAjaxAntiForgerySupport();
             JavaScript.RequestRegistration(CommonJs.DnnPlugins); // dnnPanels
         }
 

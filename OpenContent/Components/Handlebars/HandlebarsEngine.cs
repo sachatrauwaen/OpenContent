@@ -14,6 +14,7 @@ using Satrabel.OpenContent.Components.Dynamic;
 using System.Collections;
 using DotNetNuke.Entities.Portals;
 using Satrabel.OpenContent.Components.Logging;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Text.RegularExpressions;
 using DotNetNuke.Common.Utilities;
@@ -1144,22 +1145,27 @@ namespace Satrabel.OpenContent.Components.Handlebars
                 }
             });
         }
+        private static readonly JsonSerializerSettings ConvertToJsonSerializerSettings = new JsonSerializerSettings
+        {
+            // Escapes < and > as \\u003c / \\u003e so values cannot break out of embedding <script> blocks.
+            StringEscapeHandling = StringEscapeHandling.EscapeHtml,
+        };
+
+        private static string SerializeForScriptContext(object value)
+        {
+            if (value == null || value is DBNull)
+                return "null";
+
+            return JsonConvert.SerializeObject(value, Formatting.None, ConvertToJsonSerializerSettings);
+        }
+
         private static void RegisterConvertToJsonHelper(HandlebarsDotNet.IHandlebars hbs)
         {
             hbs.RegisterHelper("convertToJson", (writer, context, parameters) =>
             {
                 try
                 {
-                    string res;
-                    if (parameters[0] is JToken)
-                    {
-                        res = ((JToken)parameters[0]).ToString();
-                    }
-                    else
-                    {
-                        res = System.Web.Helpers.Json.Encode(parameters[0]);
-                    }
-                    writer.WriteSafeString(res);
+                    writer.WriteSafeString(SerializeForScriptContext(parameters[0]));
                 }
                 catch (Exception)
                 {

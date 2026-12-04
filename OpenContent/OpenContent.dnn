@@ -256,7 +256,7 @@
                     <controlSrc>DesktopModules/OpenContent/Submissions.ascx</controlSrc>
                     <supportsPartialRendering>False</supportsPartialRendering>
                     <controlTitle>Submissions</controlTitle>
-                    <controlType>View</controlType>
+                    <controlType>Edit</controlType>
                     <iconFile />
                     <helpUrl />
                     <viewOrder>0</viewOrder>

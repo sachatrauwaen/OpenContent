@@ -221,6 +221,7 @@
     <Compile Include="Components\Datasource\IDataActions.cs" />
     <Compile Include="Components\Datasource\IDataIndex.cs" />
     <Compile Include="Components\Dnn\DnnPermissionsUtils.cs" />
+    <Compile Include="Components\Dnn\OpenContentUploadPathUtils.cs" />
     <Compile Include="Components\FileIndexer\IFileIndexer.cs" />
     <Compile Include="Components\FileIndexer\TextFileIndexer.cs" />
     <Compile Include="Components\FormAPIController.cs" />
@@ -280,6 +281,8 @@
     <Compile Include="Components\AdditionalData\AdditionalDataUtils.cs" />
     <Compile Include="Components\Alpaca\AlpacaContext.cs" />
     <Compile Include="Components\Alpaca\AlpacaEngine.cs" />
+    <Compile Include="Components\Alpaca\AlpacaDataSanitizer.cs" />
+    <Compile Include="Components\Alpaca\OpenContentWriteUtils.cs" />
     <Compile Include="Components\Alpaca\FormBuilder.cs" />
     <Compile Include="Components\Alpaca\OptionsConfig.cs" />
     <Compile Include="Components\Querying\QueryBuilder.cs" />

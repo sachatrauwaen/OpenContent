@@ -22,20 +22,39 @@ namespace Satrabel.OpenContent.Components
 {
     public class ExternalApiController : DnnApiController
     {
+        private HttpResponseMessage UnauthorizedApiKey()
+        {
+            return Request.CreateResponse(HttpStatusCode.Unauthorized);
+        }
+
+        private HttpResponseMessage ValidateApiKey(string apiKey)
+        {
+            string configuredKey = App.Services.CreateGlobalSettingsRepository(PortalSettings.PortalId).GetRestApiKey();
+            if (string.IsNullOrEmpty(apiKey) || string.IsNullOrEmpty(configuredKey) || apiKey != configuredKey)
+            {
+                return UnauthorizedApiKey();
+            }
+            return null;
+        }
+
+        private HttpResponseMessage EnsureAnonymousModuleView(OpenContentModuleConfig module)
+        {
+            if (!module.HasAllUsersViewPermissions())
+            {
+                return UnauthorizedApiKey();
+            }
+            return null;
+        }
 
         [AllowAnonymous]
         public HttpResponseMessage GetAllItems(string apiKey, int tabId, int moduleId)
         {
             try
             {
-                string _apikey = App.Services.CreateGlobalSettingsRepository(PortalSettings.PortalId).GetRestApiKey();
-                if (string.IsNullOrEmpty(apiKey))
+                var authFailure = ValidateApiKey(apiKey);
+                if (authFailure != null)
                 {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
-                if (apiKey != _apikey)
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                    return authFailure;
                 }
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
@@ -44,10 +63,11 @@ namespace Satrabel.OpenContent.Components
 
                 OpenContentSettings settings = viewModule.OpenContentSettings();
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
-                //if (!module.HasAllUsersViewPermissions())
-                //{
-                //    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                //}
+                var viewFailure = EnsureAnonymousModuleView(module);
+                if (viewFailure != null)
+                {
+                    return viewFailure;
+                }
                 JObject reqOptions = null;
 
                 if (module.IsListMode())
@@ -57,7 +77,21 @@ namespace Satrabel.OpenContent.Components
                     IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                     var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID, false, reqOptions);
                     dsContext.Collection = collection;
-                    dsItems = ds.GetAll(dsContext, null);
+                    var indexConfig = OpenContentUtils.GetIndexConfig(settings.TemplateDir, collection);
+                    QueryBuilder queryBuilder = new QueryBuilder(indexConfig);
+                    queryBuilder.Build(settings.Query, true, UserInfo.UserID, DnnLanguageUtils.GetCurrentCultureCode(), UserInfo.Social.Roles.FromDnnRoles());
+                    if (queryBuilder.DefaultNoResults && queryBuilder.Select.IsEmptyQuery)
+                    {
+                        dsItems = new DefaultDataItems()
+                        {
+                            Items = new List<DefaultDataItem>(),
+                            Total = 0
+                        };
+                    }
+                    else
+                    {
+                        dsItems = ds.GetAll(dsContext, queryBuilder.Select);
+                    }
 
                     var mf = new ModelFactoryMultiple(dsItems.Items, module, collection);
                     mf.Options = reqOptions;
@@ -94,20 +128,22 @@ namespace Satrabel.OpenContent.Components
         {
             try
             {
-                string _apikey = App.Services.CreateGlobalSettingsRepository(PortalSettings.PortalId).GetRestApiKey();
-                if (string.IsNullOrEmpty(apiKey))
+                var authFailure = ValidateApiKey(apiKey);
+                if (authFailure != null)
                 {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
-                if (apiKey != _apikey)
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                    return authFailure;
                 }
 
                 var collection = "Items";
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
+
+                var viewFailure = EnsureAnonymousModuleView(module);
+                if (viewFailure != null)
+                {
+                    return viewFailure;
+                }
 
                 JObject reqOptions = null;
                 //if (!string.IsNullOrEmpty(req.options))
@@ -127,12 +163,11 @@ namespace Satrabel.OpenContent.Components
                     {
                         var mf = new ModelFactorySingle(dsItem, module, collection);
 
-                        //string raison = "";
-                        //if (!OpenContentUtils.IsViewAllowed(dsItem, module.UserRoles.FromDnnRoles(), indexConfig, out raison))
-                        //{
-                        //    Exceptions.ProcessHttpException(new HttpException(404, "No detail view permissions for id=" + id + " (" + raison + ")"));
-                        //    //throw new UnauthorizedAccessException("No detail view permissions for id " + info.DetailItemId);
-                        //}
+                        string raison = "";
+                        if (!OpenContentUtils.IsViewAllowed(dsItem, module.UserRoles.FromDnnRoles(), indexConfig, out raison))
+                        {
+                            Exceptions.ProcessHttpException(new HttpException(404, "No detail view permissions for id=" + id + " (" + raison + ")"));
+                        }
 
                         mf.Options = reqOptions;
                         var model = mf.GetModelAsJson(false);
@@ -168,14 +203,10 @@ namespace Satrabel.OpenContent.Components
         {
             try
             {
-                string _apikey = App.Services.CreateGlobalSettingsRepository(PortalSettings.PortalId).GetRestApiKey();
-                if (string.IsNullOrEmpty(apiKey))
+                var authFailure = ValidateApiKey(apiKey);
+                if (authFailure != null)
                 {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
-                if (apiKey != _apikey)
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                    return authFailure;
                 }
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
@@ -197,18 +228,18 @@ namespace Satrabel.OpenContent.Components
 
                 OpenContentSettings settings = viewModule.OpenContentSettings();
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
-                //if (!module.HasAllUsersViewPermissions())
-                //{
-                //    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                //}
+                var viewFailure = EnsureAnonymousModuleView(module);
+                if (viewFailure != null)
+                {
+                    return viewFailure;
+                }
                 JObject reqOptions = null;
 
                 if (module.IsListMode())
                 {
                     var indexConfig = OpenContentUtils.GetIndexConfig(settings.TemplateDir, collection);
                     QueryBuilder queryBuilder = new QueryBuilder(indexConfig);
-                    bool isEditable = module.ViewModule.CheckIfEditable(module);
-                    queryBuilder.Build(settings.Query, !isEditable, UserInfo.UserID, DnnLanguageUtils.GetCurrentCultureCode(), UserInfo.Social.Roles.FromDnnRoles());
+                    queryBuilder.Build(settings.Query, true, UserInfo.UserID, DnnLanguageUtils.GetCurrentCultureCode(), UserInfo.Social.Roles.FromDnnRoles());
 
                     RestQueryBuilder.MergeQuery(indexConfig, queryBuilder.Select, restSelect, DnnLanguageUtils.GetCurrentCultureCode());
                     IDataItems dsItems;
@@ -273,14 +304,10 @@ namespace Satrabel.OpenContent.Components
         {
             try
             {
-                string _apikey = App.Services.CreateGlobalSettingsRepository(PortalSettings.PortalId).GetRestApiKey();
-                if (string.IsNullOrEmpty(apiKey))
+                var authFailure = ValidateApiKey(apiKey);
+                if (authFailure != null)
                 {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
-                if (apiKey != _apikey)
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                    return authFailure;
                 }
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
@@ -304,10 +331,11 @@ namespace Satrabel.OpenContent.Components
                     //OpenContentSettings settings = viewModule.OpenContentSettings();
                     OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
 
-                    //if (!module.HasAllUsersViewPermissions())
-                    //{
-                    //    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                    //}
+                    var viewFailure = EnsureAnonymousModuleView(module);
+                    if (viewFailure != null)
+                    {
+                        return viewFailure;
+                    }
                     return Request.CreateResponse(HttpStatusCode.OK, json.Json.ToJObject("GetContent " + scope + "/" + key));
                 }
                 return Request.CreateResponse(HttpStatusCode.OK, new { });

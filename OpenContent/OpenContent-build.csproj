@@ -147,6 +147,8 @@
     <Compile Include="Components\AdditionalDataController.cs" />
     <Compile Include="Components\AdditionalDataInfo.cs" />
     <Compile Include="Components\AdditionalDataUtils.cs" />
+    <Compile Include="Components\Alpaca\AlpacaDataSanitizer.cs" />
+    <Compile Include="Components\Alpaca\OpenContentWriteUtils.cs" />
     <Compile Include="Components\Alpaca\AlpacaContext.cs" />
     <Compile Include="Components\Alpaca\AlpacaEngine.cs" />
     <Compile Include="Components\Alpaca\AlpacaLayoutEnum.cs" />
@@ -182,6 +184,7 @@
     <Compile Include="Components\Datasource\search\SortRule.cs" />
     <Compile Include="Components\Datasource\search\StringRuleValue.cs" />
     <Compile Include="Components\DnnEntitiesAPIController.cs" />
+    <Compile Include="Components\Dnn\OpenContentUploadPathUtils.cs" />
     <Compile Include="Components\Dnn\DnnFileUtils.cs" />
     <Compile Include="Components\Dnn\DnnLanguageUtils.cs" />
     <Compile Include="Components\Dnn\DnnUrlUtils.cs" />
