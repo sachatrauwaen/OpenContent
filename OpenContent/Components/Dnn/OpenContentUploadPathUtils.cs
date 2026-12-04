@@ -82,7 +82,8 @@ namespace Satrabel.OpenContent.Components.Dnn
             out IFolderInfo folder)
         {
             folder = null;
-            if (!TryNormalizeFolderPath(rawPath ?? string.Empty, out string path))
+            string path;
+            if (!TryNormalizeFolderPath(rawPath ?? string.Empty, out path))
                 return false;
 
             if (!IsAllowedUploadPath(path, moduleId, allowUserFolderPaths: true))
@@ -94,7 +95,8 @@ namespace Satrabel.OpenContent.Components.Dnn
 
         public static bool IsAllowedUploadPath(string folderPath, int moduleId, bool allowUserFolderPaths)
         {
-            if (!TryNormalizeFolderPath(folderPath, out string path))
+            string path;
+            if (!TryNormalizeFolderPath(folderPath, out path))
                 return false;
 
             path = path.TrimEnd('/') + "/";
@@ -136,7 +138,8 @@ namespace Satrabel.OpenContent.Components.Dnn
             if (string.IsNullOrWhiteSpace(requestedFolder))
                 return AppendItemKey(defaultFolder, safeItemKey);
 
-            if (!TryNormalizeFolderPath(requestedFolder, out string folder))
+            string folder;
+            if (!TryNormalizeFolderPath(requestedFolder, out folder))
                 return AppendItemKey(defaultFolder, safeItemKey);
 
             folder = ApplyFolderTokens(folder, portalSettings, folderManager, itemUserId);
@@ -157,7 +160,8 @@ namespace Satrabel.OpenContent.Components.Dnn
             if (string.IsNullOrWhiteSpace(cropFolder))
                 return fallbackFolder;
 
-            if (!TryNormalizeFolderPath(cropFolder, out string folder))
+            string folder;
+            if (!TryNormalizeFolderPath(cropFolder, out folder))
                 return fallbackFolder;
 
             return IsAllowedUploadPath(folder, moduleId, allowUserFolderPaths: false)

@@ -37,7 +37,8 @@ namespace Satrabel.OpenContent.Components.Alpaca
                     continue;
                 }
 
-                if (schemaProps[prop.Name] is JObject fieldSchema)
+                var fieldSchema = schemaProps[prop.Name] as JObject;
+                if (fieldSchema != null)
                 {
                     var fieldOptions = optionsFields?[prop.Name] as JObject;
                     prop.Value = SanitizeToken(prop.Value, fieldSchema, fieldOptions);
@@ -59,7 +60,8 @@ namespace Satrabel.OpenContent.Components.Alpaca
             if (value.Type == JTokenType.String)
                 return SanitizeModuleTitle(value.Value<string>());
 
-            if (value is JObject mlObject)
+            var mlObject = value as JObject;
+            if (mlObject != null)
             {
                 foreach (var prop in mlObject.Properties())
                 {
@@ -79,7 +81,8 @@ namespace Satrabel.OpenContent.Components.Alpaca
             var schemaType = fieldSchema["type"]?.Value<string>();
             if (string.Equals(schemaType, "array", StringComparison.OrdinalIgnoreCase))
             {
-                if (value is JArray array)
+                var array = value as JArray;
+                if (array != null)
                 {
                     var itemSchema = fieldSchema["items"] as JObject;
                     var itemOptions = fieldOptions?["items"] as JObject;
@@ -97,7 +100,8 @@ namespace Satrabel.OpenContent.Components.Alpaca
             if (string.Equals(schemaType, "object", StringComparison.OrdinalIgnoreCase) ||
                 (value is JObject && IsMultilanguageField(fieldOptions)))
             {
-                if (value is JObject obj)
+                var obj = value as JObject;
+                if (obj != null)
                 {
                     if (IsMultilanguageField(fieldOptions) && !HasNestedSchemaProperties(fieldSchema))
                     {
@@ -115,7 +119,8 @@ namespace Satrabel.OpenContent.Components.Alpaca
                     {
                         foreach (var prop in obj.Properties())
                         {
-                            if (nestedSchemaProps[prop.Name] is JObject nestedSchema)
+                            var nestedSchema = nestedSchemaProps[prop.Name] as JObject;
+                            if (nestedSchema != null)
                             {
                                 var nestedOptions = nestedOptionsFields?[prop.Name] as JObject;
                                 prop.Value = SanitizeToken(prop.Value, nestedSchema, nestedOptions);
@@ -141,7 +146,8 @@ namespace Satrabel.OpenContent.Components.Alpaca
 
         private static bool HasNestedSchemaProperties(JObject fieldSchema)
         {
-            return fieldSchema["properties"] is JObject props && props.HasValues;
+            var props = fieldSchema["properties"] as JObject;
+            return props != null && props.HasValues;
         }
 
         private static bool IsMultilanguageField(JObject fieldOptions)
@@ -180,7 +186,8 @@ namespace Satrabel.OpenContent.Components.Alpaca
             switch (token.Type)
             {
                 case JTokenType.String:
-                    if (token is JValue jValue)
+                    var jValue = token as JValue;
+                    if (jValue != null)
                         jValue.Value = FilterString(jValue.Value<string>());
                     break;
                 case JTokenType.Object:

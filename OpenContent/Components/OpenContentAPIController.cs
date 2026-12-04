@@ -1029,7 +1029,8 @@ namespace Satrabel.OpenContent.Components
                 int moduleId = ActiveModule.ModuleID;
                 if (json["data"] != null)
                 {
-                    if (!(json["data"] is JObject dataObject))
+                    var dataObject = json["data"] as JObject;
+                    if (dataObject == null)
                         return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid settings data.");
 
                     dataObject = (JObject)dataObject.DeepClone();

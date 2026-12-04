@@ -326,7 +326,8 @@ namespace Satrabel.OpenContent
                             else if (!string.IsNullOrEmpty(txtSource.Text))
                             {
                                 var lst = JArray.Parse(txtSource.Text);
-                                if (lst.Count > 0 && lst[0] is JObject first)
+                                var first = lst[0] as JObject;
+                                if (lst.Count > 0 && first != null)
                                 {
                                     var sanitized = SanitizeDataObject(module, first);
                                     WriteTemplateFile(templateDir, "data.json", sanitized.ToString(Formatting.None));
@@ -579,7 +580,8 @@ namespace Satrabel.OpenContent
                     {
                         foreach (var token in lst)
                         {
-                            if (!(token is JObject jobj))
+                            var jobj = token as JObject;
+                            if (jobj == null)
                                 throw new JsonReaderException("List items must be JSON objects.");
                             ds.Add(dsContext, SanitizeDataObject(module, jobj));
                         }

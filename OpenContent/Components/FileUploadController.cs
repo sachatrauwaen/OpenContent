@@ -538,8 +538,10 @@ namespace Satrabel.OpenContent.Components
            {
                fileIcon = IconController.IconURL("File", "32x32");
            }
-           if (int.TryParse(context.Request.Form["width"], out int width) && width > 0 &&
-               int.TryParse(context.Request.Form["height"], out int height) && height > 0)
+           int width;
+           int height;
+           if (int.TryParse(context.Request.Form["width"], out width) && width > 0 &&
+               int.TryParse(context.Request.Form["height"], out height) && height > 0)
            {
 
                var image = Image.FromFile(fileInfo.PhysicalPath);

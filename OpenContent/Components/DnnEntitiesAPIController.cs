@@ -186,12 +186,13 @@ namespace Satrabel.OpenContent.Components
                     itemKey,
                     itemUserId);
 
+                IFolderInfo dnnFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
                         PortalSettings.PortalId,
                         module.DataModule.ModuleId,
                         imageFolder,
-                        out var dnnFolder))
+                        out dnnFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new string[0]);
                 }
@@ -240,12 +241,13 @@ namespace Satrabel.OpenContent.Components
             {
                 var folderManager = FolderManager.Instance;
                 var fileManager = FileManager.Instance;
+                IFolderInfo portalFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
                         PortalSettings.PortalId,
                         module.DataModule.ModuleId,
                         d,
-                        out var portalFolder))
+                        out portalFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new object[0]);
                 }
@@ -299,12 +301,13 @@ namespace Satrabel.OpenContent.Components
                     itemUserId);
 
                 var fileManager = FileManager.Instance;
+                IFolderInfo portalFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
                         PortalSettings.PortalId,
                         module.DataModule.ModuleId,
                         filesFolder,
-                        out var portalFolder))
+                        out portalFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new string[0]);
                 }
@@ -350,12 +353,13 @@ namespace Satrabel.OpenContent.Components
             {
                 var folderManager = FolderManager.Instance;
                 var fileManager = FileManager.Instance;
+                IFolderInfo portalFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
                         PortalSettings.PortalId,
                         module.DataModule.ModuleId,
                         d,
-                        out var portalFolder))
+                        out portalFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new
                     {
