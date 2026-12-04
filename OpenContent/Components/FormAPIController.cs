@@ -196,7 +196,7 @@ namespace Satrabel.OpenContent.Components
                         PortalSettings,
                         _folderManager,
                         context.Request.Form["uploadfolder"],
-                        secure: false,
+                        false,
                         context.Request.Form["itemKey"],
                         itemUserId,
                         UploadFolderKind.Form);

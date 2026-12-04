@@ -874,9 +874,9 @@ namespace Satrabel.OpenContent.Components
                     PortalSettings,
                     folderManager,
                     req.uploadfolder,
-                    secure: false,
-                    itemKey: null,
-                    itemUserId: 0,
+                    false,
+                    null,
+                    0,
                     UploadFolderKind.ModuleFiles);
                 if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, module.DataModule.ModuleId, allowUserFolderPaths: true))
                 {
