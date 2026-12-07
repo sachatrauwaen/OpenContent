@@ -156,6 +156,38 @@ namespace Satrabel.OpenContent.Components.UrlRewriter
 
         #endregion
 
+        private static string GetMemoryCacheKey(int portalId)
+        {
+            return string.Format(UrlRuleConfigCacheKey, portalId);
+        }
+
+        /// <summary>
+        /// Returns portal URL rules from DNN in-memory cache, or null on miss.
+        /// Used by GetRules to avoid taking the process-wide padlock on every rewrite/NavigateURL call.
+        /// </summary>
+        public static List<OpenContentUrlRule> GetMemoryCachedRules(int portalId)
+        {
+            return App.Services.CacheAdapter.GetCache<List<OpenContentUrlRule>>(GetMemoryCacheKey(portalId));
+        }
+
+        /// <summary>
+        /// Stores portal URL rules in DNN in-memory cache (1 day absolute expiry, matching file-cache TTL).
+        /// Cleared explicitly by PurgeCache/Remove when OpenContent data changes.
+        /// </summary>
+        public static void SetMemoryCachedRules(int portalId, List<OpenContentUrlRule> rules)
+        {
+            if (rules == null)
+            {
+                return;
+            }
+            DataCache.SetCache(GetMemoryCacheKey(portalId), rules, DateTime.Now.AddDays(1));
+        }
+
+        public static void ClearMemoryCachedRules(int portalId)
+        {
+            App.Services.CacheAdapter.ClearCache(GetMemoryCacheKey(portalId));
+        }
+
         #region Abstract Method Implementation
 
         public static string GenerateModuleCacheKey(int tabId, int viewModuleId, int dataModuleId, SortedDictionary<string, string> varyBy)
@@ -234,9 +266,7 @@ namespace Satrabel.OpenContent.Components.UrlRewriter
         public static void PurgeCache(int portalId)
         {
             PurgeCache(GetCacheFolder(portalId));
-
-            var portalCacheKey = UrlRulesCaching.GeneratePortalCacheKey(portalId, null);
-            App.Services.CacheAdapter.ClearCache(portalCacheKey);
+            ClearMemoryCachedRules(portalId);
         }
 
         public static PurgeResult PurgeExpiredItems(int portalId)
@@ -329,7 +359,7 @@ namespace Satrabel.OpenContent.Components.UrlRewriter
                 throw new IOException("Deleted " + i + " files, however, some files are locked.  Could not delete the following files: " + filesNotDeleted);
             }
 
-            App.Services.CacheAdapter.ClearCache(string.Format(UrlRuleConfigCacheKey, portalId));
+            ClearMemoryCachedRules(portalId);
         }
 
         #endregion
