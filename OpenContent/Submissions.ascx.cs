@@ -20,16 +20,27 @@ using System.Web.Helpers;
 using System.Web.UI.WebControls;
 using DotNetNuke.Services.Exceptions;
 using Satrabel.OpenContent.Components;
+using Satrabel.OpenContent.Components.Dnn;
 using Satrabel.OpenContent.Components.Json;
+using Satrabel.OpenContent.Components.Manifest;
 
 namespace Satrabel.OpenContent
 {
     public partial class Submissions : DotNetNuke.Entities.Modules.PortalModuleBase
     {
+        private const string SubmissionsCollection = "Submissions";
+
         protected void Page_Load(object sender, EventArgs e)
         {
             try
             {
+                if (!CanManageSubmissions())
+                {
+                    excelDownload.Visible = false;
+                    gvData.Visible = false;
+                    return;
+                }
+
                 if (!Page.IsPostBack)
                 {
                     DataBindGrid();
@@ -41,23 +52,31 @@ namespace Satrabel.OpenContent
             }
         }
 
+        private bool CanManageSubmissions()
+        {
+            var module = OpenContentModuleConfig.Create(ModuleConfiguration, PortalSettings);
+            var manifest = module.Settings.Template.Manifest;
+            return DnnPermissionsUtils.HasEditPermissions(
+                module,
+                manifest.GetEditRole(),
+                manifest.GetEditRoleAllItems(),
+                -1);
+        }
+
         private void DataBindGrid()
         {
             var dynData = GetDataAsListOfDynamics();
             gvData.DataSource = ToDataTable(dynData);
             gvData.DataBind();
-            for (int i = 0; i < gvData.Rows.Count; i++)
-            {
-                for (int j = 1; j < gvData.Rows[i].Cells.Count; j++)
-                {
-                    string encoded = gvData.Rows[i].Cells[j].Text;
-                    gvData.Rows[i].Cells[j].Text = Context.Server.HtmlDecode(encoded);
-                }
-            }
         }
 
         protected void ExcelDownload_Click(object sender, EventArgs e)
         {
+            if (!CanManageSubmissions())
+            {
+                return;
+            }
+
             var dynData = GetDataAsListOfDynamics();
             DataTable datatable = ToDataTable(dynData);
             string filename = GetFileNameFromFormName();
@@ -71,7 +90,7 @@ namespace Satrabel.OpenContent
         {
             var module = OpenContentModuleConfig.Create(this.ModuleConfiguration, PortalSettings);
             OpenContentController ctrl = new OpenContentController(ModuleContext.PortalId);
-            var data = ctrl.GetContents(module.DataModule.ModuleId, "Submissions").OrderByDescending(c => c.CreatedOnDate);
+            var data = ctrl.GetContents(module.DataModule.ModuleId, SubmissionsCollection).OrderByDescending(c => c.CreatedOnDate);
 
             var dynData = new List<dynamic>();
             foreach (var item in data)
@@ -157,13 +176,12 @@ namespace Satrabel.OpenContent
                         {
                             if (key == "Files")
                             {
-                                string files = "";
+                                var fileParts = new List<string>();
                                 foreach (dynamic file in (DynamicJsonArray)value)
                                 {
-                                    //files = files + "<a href=\""+ file.url+"\">"+file.name+"</a> ";
-                                    files = files + "<a href=\"" + file.url + "\" target=\"_blank\">" + file.name + "</a> ";
+                                    fileParts.Add(string.Format("{0} ({1})", file.name, file.url));
                                 }
-                                row.Add(files);
+                                row.Add(string.Join("; ", fileParts));
                             }
                             else
                             {
@@ -189,10 +207,28 @@ namespace Satrabel.OpenContent
 
         protected void btnDelete_Click(object sender, EventArgs e)
         {
+            if (!CanManageSubmissions())
+            {
+                return;
+            }
+
             var btn = (Button)sender;
-            int id = int.Parse(btn.CommandArgument);
+            int id;
+            if (!int.TryParse(btn.CommandArgument, out id))
+            {
+                return;
+            }
+
+            var module = OpenContentModuleConfig.Create(ModuleConfiguration, PortalSettings);
             OpenContentController ctrl = new OpenContentController(ModuleContext.PortalId);
             var data = ctrl.GetContent(id);
+            if (data == null ||
+                data.ModuleId != module.DataModule.ModuleId ||
+                !string.Equals(data.Collection, SubmissionsCollection, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
             ctrl.DeleteContent(data);
             DataBindGrid();
         }

@@ -16,6 +16,7 @@ using Newtonsoft.Json;
 using Satrabel.OpenContent.Components.Render;
 using DotNetNuke.Services.Exceptions;
 using System.Web;
+using Satrabel.OpenContent.Components.Alpaca;
 using Satrabel.OpenContent.Components.Dnn;
 using Satrabel.OpenContent.Components.Querying;
 
@@ -226,6 +227,7 @@ namespace Satrabel.OpenContent.Components.Rest
         }
 
         [SupportedModules("OpenContent")]
+        [ValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Put(string entity, string id, [FromBody] JObject value)
         {
@@ -262,13 +264,15 @@ namespace Satrabel.OpenContent.Components.Rest
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
+                OpenContentWriteUtils.SanitizePayloadProperty(ds, dsContext, value);
+                var payload = OpenContentWriteUtils.ExtractItemPayload(value);
                 if (dsItem == null)
                 {
-                    ds.Add(dsContext, value.Properties().First().Value as JObject);
+                    ds.Add(dsContext, payload);
                 }
                 else
                 {
-                    ds.Update(dsContext, dsItem, value.Properties().First().Value as JObject);
+                    ds.Update(dsContext, dsItem, payload);
                 }
                 App.Services.CacheAdapter.SyncronizeCache(module);
 
@@ -290,6 +294,7 @@ namespace Satrabel.OpenContent.Components.Rest
         /// <param name="value">The value.</param>
         /// <returns></returns>
         [SupportedModules("OpenContent")]
+        [ValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Put(string entity, string id, string memberAction, [FromBody] JObject value)
         {
@@ -326,7 +331,11 @@ namespace Satrabel.OpenContent.Components.Rest
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
-                //var indexConfig = OpenContentUtils.GetIndexConfig(settings.Template.Key.TemplateDir);
+                if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, memberAction))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+                OpenContentWriteUtils.SanitizePayloadProperty(ds, dsContext, value);
                 JToken res = null;
                 if (dsItem != null)
                 {
@@ -343,6 +352,7 @@ namespace Satrabel.OpenContent.Components.Rest
         }
 
         [SupportedModules("OpenContent")]
+        [ValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Post(string entity, [FromBody] JObject value)
         {
@@ -361,7 +371,8 @@ namespace Satrabel.OpenContent.Components.Rest
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
-                ds.Add(dsContext, value.Properties().First().Value as JObject);
+                OpenContentWriteUtils.SanitizePayloadProperty(ds, dsContext, value);
+                ds.Add(dsContext, OpenContentWriteUtils.ExtractItemPayload(value));
 
                 var dsItem = ds.Get(dsContext, dsContext.Id);
                 var res = new JObject();
@@ -396,6 +407,7 @@ namespace Satrabel.OpenContent.Components.Rest
         }
 
         [SupportedModules("OpenContent")]
+        [ValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Delete(string entity, string id)
         {

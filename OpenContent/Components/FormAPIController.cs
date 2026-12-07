@@ -7,10 +7,12 @@ using DotNetNuke.Services.Authentication.OAuth;
 using DotNetNuke.Services.Cache;
 using DotNetNuke.Services.FileSystem;
 using DotNetNuke.Web.Api;
+using DotNetNuke.Web.Api.Internal;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Satrabel.OpenContent.Components.Alpaca;
 using Satrabel.OpenContent.Components.Datasource;
+using Satrabel.OpenContent.Components.Dnn;
 using Satrabel.OpenContent.Components.Form;
 using Satrabel.OpenContent.Components.Logging;
 using System;
@@ -74,6 +76,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [HttpPost]
+        [IFrameSupportedValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Submit()
         {
@@ -125,12 +128,25 @@ namespace Satrabel.OpenContent.Components
             }
             try
             {
-
                 var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                OpenContentSettings settings = ActiveModule.OpenContentSettings();
+                if (settings.TemplateAvailable && req.form != null)
+                {
+                    var formDef = new FormBuilder(settings.TemplateDir).BuildForm("form");
+                    req.form = OpenContentWriteUtils.SanitizeWithDefinition(req.form, formDef);
+                    data["form"] = req.form;
+                }
+
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
                 var dsItem = ds.Get(dsContext, req.id);
-                var res = ds.Action(dsContext, string.IsNullOrEmpty(req.action) ? "FormSubmit" : req.action, dsItem, data);
+                string action = string.IsNullOrEmpty(req.action) ? "FormSubmit" : req.action;
+                if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, action))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+
+                var res = ds.Action(dsContext, action, dsItem, data);
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
             catch (Exception exc)
@@ -172,12 +188,29 @@ namespace Satrabel.OpenContent.Components
 
                 if (IsAllowedExtension(fileName))
                 {
-                    string uploadfolder = "OpenContent/FormFiles/" + ActiveModule.ModuleID;
-
-                    if (!string.IsNullOrEmpty(context.Request.Form["uploadfolder"]))
+                    var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                    int itemUserId = 0;
+                    int.TryParse(context.Request.Form["itemId"], out itemUserId);
+                    string uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
+                        module,
+                        PortalSettings,
+                        _folderManager,
+                        context.Request.Form["uploadfolder"],
+                        false,
+                        context.Request.Form["itemKey"],
+                        itemUserId,
+                        UploadFolderKind.Form);
+                    if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, module.DataModule.ModuleId, allowUserFolderPaths: true))
                     {
-                        uploadfolder = context.Request.Form["uploadfolder"];
+                        statuses.Add(new FilesStatus
+                        {
+                            success = false,
+                            name = fileName,
+                            message = "Invalid upload folder."
+                        });
+                        continue;
                     }
+
                     var userFolder = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
                     if (userFolder == null)
                     {

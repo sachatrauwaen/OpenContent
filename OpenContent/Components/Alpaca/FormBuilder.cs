@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
+using Satrabel.OpenContent.Components.Datasource.Search;
 using Satrabel.OpenContent.Components.Json;
 using Satrabel.OpenContent.Components.Lucene.Config;
 using Satrabel.OpenContent.Components.Lucene.Mapping;
@@ -49,6 +50,11 @@ namespace Satrabel.OpenContent.Components.Alpaca
             };
             newSchema.Properties.Add("Filter", newSchemaFilter);
             OptionsConfig newOptions = new OptionsConfig(true);
+            newOptions.Fields.Add("MaxResults", new OptionsConfig()
+            {
+                Placeholder = Select.DefaultPageSize.ToString(),
+                Helper = $"Leave empty to use the default ({Select.DefaultPageSize})"
+            });
             OptionsConfig newOptionsFilter = new OptionsConfig(true);
             newOptions.Fields.Add("Filter", newOptionsFilter);
 
@@ -66,6 +72,28 @@ namespace Satrabel.OpenContent.Components.Alpaca
             }
             List<string> fieldLst = new List<string>();
             GetFields(newSchemaFilter, newOptionsFilter, schemaConfig, optionsConfig, fieldLst, indexConfig);
+
+            // Select (field projection for list models) — content fields only, before system sort fields.
+            // Start from filterable fields, then add other indexed root fields (e.g. ckeditor Summary)
+            // that GetFields skips because they are not useful as Filter controls.
+            var selectFieldLst = new List<string>(fieldLst);
+            AppendIndexedRootFieldsForSelect(selectFieldLst, indexConfig);
+            SchemaConfig newSchemaSelect = new SchemaConfig()
+            {
+                Type = "array",
+                Title = "Select",
+                Items = new SchemaConfig()
+                {
+                    Type = "string",
+                    Enum = selectFieldLst
+                }
+            };
+            newSchema.Properties.Add("Select", newSchemaSelect);
+            newOptions.Fields.Add("Select", new OptionsConfig()
+            {
+                Type = "checkbox",
+                Helper = "Optional field whitelist for list models. When set, each list item keeps only the checked fields (plus Context). Detail URLs are always built from the full item. Include every field your list template needs; omit heavy fields (Attachments, long HTML) to keep large lists under the model size limit."
+            });
 
             fieldLst.Add(JsonMappingUtils.FIELD_TIMESTAMP);
             fieldLst.Add(JsonMappingUtils.FIELD_CREATED_ON_DATE);
@@ -111,6 +139,26 @@ namespace Satrabel.OpenContent.Components.Alpaca
 
             //File.WriteAllText(TemplateUri.PhysicalFullDirectory + "\\test.json", json.ToString());
             return json;
+        }
+
+        /// <summary>
+        /// Adds indexed root fields to the Select checklist. Filter UI omits types like ckeditor;
+        /// Select still needs them for list projection (e.g. keep Summary, drop Attachments).
+        /// </summary>
+        private static void AppendIndexedRootFieldsForSelect(List<string> selectFieldLst, FieldConfig indexConfig)
+        {
+            if (selectFieldLst == null || indexConfig?.Fields == null)
+            {
+                return;
+            }
+
+            foreach (var field in indexConfig.Fields)
+            {
+                if (field.Value != null && field.Value.Index && !selectFieldLst.Contains(field.Key))
+                {
+                    selectFieldLst.Add(field.Key);
+                }
+            }
         }
 
         private static void GetFields(SchemaConfig newSchemaFilter, OptionsConfig newOptionsFilter, SchemaConfig schemaConfig, OptionsConfig optionsConfig, List<string> fieldLst, FieldConfig indexConfig, string prefix = "")
