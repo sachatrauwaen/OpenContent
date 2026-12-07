@@ -15,9 +15,23 @@ namespace Satrabel.OpenContent.Components.UrlRewriter
         private static readonly object padlock = new object();
         public static List<OpenContentUrlRule> GetRules(int portalId)
         {
-            
+            // Hot path: serve portal rules from in-memory cache without taking the process-wide lock.
+            // Callers (DNN ExtensionUrlProvider rewrite + NavigateURL detail-url generation) hit this
+            // many times per request; previously every call serialized on padlock and re-read disk JSON.
+            var cachedRules = UrlRulesCaching.GetMemoryCachedRules(portalId);
+            if (cachedRules != null)
+            {
+                return cachedRules;
+            }
+
             lock (padlock)
             {
+                cachedRules = UrlRulesCaching.GetMemoryCachedRules(portalId);
+                if (cachedRules != null)
+                {
+                    return cachedRules;
+                }
+
                 List<OpenContentUrlRule> rules = new List<OpenContentUrlRule>();
                 //#if DEBUG
                 //                decimal speed;
@@ -38,6 +52,7 @@ namespace Satrabel.OpenContent.Components.UrlRewriter
                     //   mess = $"PortalId: {portalId}. Time elapsed: {stopwatch.Elapsed.Milliseconds}ms. All Cached. PurgedItems: {purgeResult.PurgedItemCount}. Speed: {speed}";
                     //   App.Services.Logger.Error(mess);
                     //#endif
+                    UrlRulesCaching.SetMemoryCachedRules(portalId, portalRules);
                     return portalRules;
                 }
 
@@ -101,6 +116,7 @@ namespace Satrabel.OpenContent.Components.UrlRewriter
 
                 }
                 UrlRulesCaching.SetCache(portalId, portalCacheKey, new TimeSpan(1, 0, 0, 0), rules);
+                UrlRulesCaching.SetMemoryCachedRules(portalId, rules);
                 //#if DEBUG
                 //                stopwatch.Stop();
                 //                speed = (cachedModules + nonCached) == 0 ? -1 : stopwatch.Elapsed.Milliseconds / (cachedModules + nonCached);
