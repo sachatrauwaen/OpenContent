@@ -15,6 +15,7 @@ using System.Net;
 using System.Net.Http;
 using System.Web.Http;
 using DotNetNuke.Web.Api;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.IO;
 using DotNetNuke.Security;
@@ -215,13 +216,21 @@ namespace Satrabel.OpenContent.Components
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
 
                 var dsItem = ds.GetData(dsContext, dataManifest.ScopeType, dataManifest.StorageKey ?? key);
+                var formData = json["form"] as JObject;
+                if (formData == null)
+                    return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid form data.");
+
+                var alpaca = ds.GetDataAlpaca(dsContext, true, true, false, key);
+                formData = (JObject)formData.DeepClone();
+                AlpacaDataSanitizer.Sanitize(formData, alpaca["schema"], alpaca["options"]);
+
                 if (dsItem == null)
                 {
-                    ds.AddData(dsContext, dataManifest.ScopeType, dataManifest.StorageKey ?? key, json["form"]);
+                    ds.AddData(dsContext, dataManifest.ScopeType, dataManifest.StorageKey ?? key, formData);
                 }
                 else
                 {
-                    ds.UpdateData(dsContext, dsItem, json["form"]);
+                    ds.UpdateData(dsContext, dsItem, formData);
                 }
                 return Request.CreateResponse(HttpStatusCode.OK, new
                 {
@@ -278,7 +287,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [ValidateAntiForgeryToken]
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Edit)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [HttpGet]
         public HttpResponseMessage Settings()
         {
@@ -325,7 +334,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [ValidateAntiForgeryToken]
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Edit)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [HttpGet]
         public HttpResponseMessage EditSettings(string key)
         {
@@ -333,7 +342,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [ValidateAntiForgeryToken]
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Edit)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [HttpGet]
         public HttpResponseMessage EditSettings(string key, bool templateFolder)
         {
@@ -374,7 +383,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [ValidateAntiForgeryToken]
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Edit)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [HttpGet]
         public HttpResponseMessage EditQuerySettings()
         {
@@ -445,7 +454,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [ValidateAntiForgeryToken]
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Edit)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         [HttpPost]
         public HttpResponseMessage Lookup(LookupRequestDTO req)
         {
@@ -453,6 +462,11 @@ namespace Satrabel.OpenContent.Components
             int tabid = req.tabid > 0 ? req.tabid : ActiveModule.TabID;
             var module = OpenContentModuleConfig.Create(moduleid, tabid, PortalSettings);
             if (module == null) throw new Exception($"Can not find ModuleInfo (tabid:{req.tabid}, moduleid:{req.moduleid})");
+            var manifest = module.Settings.Template.Manifest;
+            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            {
+                return Request.CreateResponse(HttpStatusCode.Unauthorized);
+            }
 
             List<LookupResultDTO> res = new List<LookupResultDTO>();
             try
@@ -542,6 +556,11 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var res = new List<LookupResultDTO>();
+            var manifest = module.Settings.Template.Manifest;
+            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            {
+                return Request.CreateResponse(HttpStatusCode.Unauthorized);
+            }
 
             try
             {
@@ -598,14 +617,31 @@ namespace Satrabel.OpenContent.Components
         }
 
         [ValidateAntiForgeryToken]
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Edit)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [HttpGet]
         public HttpResponseMessage LoadBuilder(string key)
         {
+            if (!IsValidBuilderKey(key))
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid builder key.");
+
+
             try
             {
-                OpenContentSettings settings = ActiveModule.OpenContentSettings();
+                var templateDir = ActiveModule.OpenContentSettings().TemplateDir;
+                var templatePath = Path.GetFullPath(templateDir.PhysicalFullDirectory);
                 string prefix = string.IsNullOrEmpty(key) ? "" : key + "-";
+                var builderFile = new FileUri(templateDir, $"{prefix}builder.json");
+                var schemaFile = new FileUri(templateDir, $"{prefix}schema.json");
+                var optionsFile = new FileUri(templateDir, $"{prefix}options.json");
+                if (ResolveBuilderFilePath(builderFile, templatePath) == null ||
+                    ResolveBuilderFilePath(schemaFile, templatePath) == null ||
+                    ResolveBuilderFilePath(optionsFile, templatePath) == null)
+                    return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid builder file path.");
+
+
+
+                OpenContentSettings settings = ActiveModule.OpenContentSettings();
+                
                 JObject json = new JObject();
                 var dataJson = JsonUtils.LoadJsonFromCacheOrDisk(new FileUri(settings.TemplateDir, $"{prefix}builder.json"));
                 if (dataJson != null)
@@ -671,16 +707,24 @@ namespace Satrabel.OpenContent.Components
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
 
+                var formData = json["form"] as JObject;
+                if (formData == null)
+                    return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid form data.");
+
+                var alpaca = ds.GetAlpaca(dsContext, true, true, false);
+                formData = (JObject)formData.DeepClone();
+                AlpacaDataSanitizer.Sanitize(formData, alpaca["schema"], alpaca["options"]);
+
                 AddNotifyInfo(dsContext);
                 try
                 {
                     if (dsItem == null)
                     {
-                        ds.Add(dsContext, json["form"] as JObject);
+                        ds.Add(dsContext, formData);
                     }
                     else
                     {
-                        ds.Update(dsContext, dsItem, json["form"] as JObject);
+                        ds.Update(dsContext, dsItem, formData);
                     }
                     App.Services.CacheAdapter.SyncronizeCache(module);
                 }
@@ -693,17 +737,16 @@ namespace Satrabel.OpenContent.Components
                     });
                 }
 
-                if (json["form"]["ModuleTitle"] != null && json["form"]["ModuleTitle"].Type == JTokenType.String)
+                if (formData["ModuleTitle"] != null && formData["ModuleTitle"].Type == JTokenType.String)
                 {
-                    string moduleTitle = json["form"]["ModuleTitle"].ToString();
-                    ActiveModule.UpdateModuleTitle(moduleTitle);
+                    ActiveModule.UpdateModuleTitle(formData["ModuleTitle"].ToString());
                 }
-                else if (json["form"]["ModuleTitle"] != null && json["form"]["ModuleTitle"].Type == JTokenType.Object)
+                else if (formData["ModuleTitle"] != null && formData["ModuleTitle"].Type == JTokenType.Object)
                 {
-                    if (json["form"]["ModuleTitle"][DnnLanguageUtils.GetCurrentCultureCode()] != null)
+                    var cultureCode = DnnLanguageUtils.GetCurrentCultureCode();
+                    if (formData["ModuleTitle"][cultureCode] != null)
                     {
-                        string moduleTitle = json["form"]["ModuleTitle"][DnnLanguageUtils.GetCurrentCultureCode()].ToString();
-                        ActiveModule.UpdateModuleTitle(moduleTitle);
+                        ActiveModule.UpdateModuleTitle(formData["ModuleTitle"][cultureCode].ToString());
                     }
                 }
                 return Request.CreateResponse(HttpStatusCode.OK, new
@@ -720,7 +763,7 @@ namespace Satrabel.OpenContent.Components
 
 
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
-        //[ValidateAntiForgeryToken]
+        [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage ReOrder(List<string> ids)
         {
@@ -824,6 +867,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Action(SubmitDTO req)
         {
@@ -859,6 +903,14 @@ namespace Satrabel.OpenContent.Components
                 if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+                if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, req.action))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+                if (req.form != null)
+                {
+                    req.form = OpenContentWriteUtils.SanitizeItemData(ds, dsContext, req.form);
                 }
                 try
                 {
@@ -963,41 +1015,71 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateSettings(JObject json)
         {
+        if (!(UserInfo?.UserID > 0))
+                return Request.CreateResponse(HttpStatusCode.Unauthorized);
+
             try
             {
                 var mc = new ModuleController();
                 int moduleId = ActiveModule.ModuleID;
                 if (json["data"] != null)
                 {
-                    var data = json["data"].ToString();
-                    if (!string.IsNullOrEmpty(data)) mc.UpdateModuleSetting(moduleId, "data", data);
+                    var dataObject = json["data"] as JObject;
+                    if (dataObject == null)
+                        return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid settings data.");
 
-                    if (json["data"]["ModuleTitle"] != null && json["data"]["ModuleTitle"].Type == JTokenType.String)
+                    dataObject = (JObject)dataObject.DeepClone();
+                    string template = (string)ActiveModule.ModuleSettings["template"];
+                    var templateUri = new FileUri(template);
+                    string formKey = templateUri.FileNameWithoutExtension;
+                    var culture = DnnLanguageUtils.GetCurrentCultureCode();
+                    var formDef = new FormBuilder(templateUri).BuildForm(formKey, culture);
+                    AlpacaDataSanitizer.Sanitize(dataObject, formDef["schema"], formDef["options"]);
+
+                    mc.UpdateModuleSetting(moduleId, "data", dataObject.ToString(Formatting.None));
+
+                    if (dataObject["ModuleTitle"] != null && dataObject["ModuleTitle"].Type == JTokenType.String)
                     {
-                        string moduleTitle = json["data"]["ModuleTitle"].ToString();
-                        ActiveModule.UpdateModuleTitle(moduleTitle);
+                        ActiveModule.UpdateModuleTitle(dataObject["ModuleTitle"].ToString());
                     }
-                    else if (json["data"]["ModuleTitle"] != null && json["data"]["ModuleTitle"].Type == JTokenType.Object)
+                    else if (dataObject["ModuleTitle"] != null && dataObject["ModuleTitle"].Type == JTokenType.Object)
                     {
-                        if (json["data"]["ModuleTitle"][DnnLanguageUtils.GetCurrentCultureCode()] != null)
+                        var cultureCode = DnnLanguageUtils.GetCurrentCultureCode();
+                        if (dataObject["ModuleTitle"][cultureCode] != null)
                         {
-                            string moduleTitle = json["data"]["ModuleTitle"][DnnLanguageUtils.GetCurrentCultureCode()].ToString();
-                            ActiveModule.UpdateModuleTitle(moduleTitle);
+                            ActiveModule.UpdateModuleTitle(dataObject["ModuleTitle"][cultureCode].ToString());
                         }
                     }
 
                 }
                 else if (json["form"] != null)
                 {
-                    var form = json["form"].ToString();
-                    var key = json["key"].ToString();
-                    if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(form))
-                        mc.UpdateModuleSetting(moduleId, key, form);
+                    var keyToken = json["key"];
+                    var key = keyToken?.Type == JTokenType.String ? (string)keyToken : null;
+                    if (key != "formsettings" && key != "notifications")
+                        return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid form settings key.");
+
+                    JObject formData;
+                    try
+                    {
+                        formData = json["form"] as JObject ?? JObject.Parse(json["form"].ToString());
+                    }
+                    catch (JsonReaderException)
+                    {
+                        return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid form data.");
+                    }
+
+                    formData = (JObject)formData.DeepClone();
+                    var folder = new FolderUri("~/DesktopModules/OpenContent");
+                    var culture = DnnLanguageUtils.GetCurrentCultureCode();
+                    var formDef = new FormBuilder(folder).BuildForm(key, culture);
+                    AlpacaDataSanitizer.Sanitize(formData, formDef["schema"], formDef["options"]);
+                    mc.UpdateModuleSetting(moduleId, key, formData.ToString(Formatting.None));
                 }
                 return Request.CreateResponse(HttpStatusCode.OK, new
                 {
@@ -1011,21 +1093,34 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateQuerySettings(JObject json)
         {
+            if (!(UserInfo?.UserID > 0))
+                return Request.CreateResponse(HttpStatusCode.Unauthorized);
+
             try
             {
                 var mc = new ModuleController();
                 int moduleId = ActiveModule.ModuleID;
                 if (json["form"] != null)
                 {
-                    var form = json["form"].ToString();
-                    var key = "query";
-                    if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(form))
-                        mc.UpdateModuleSetting(moduleId, key, form);
+                    JObject formData;
+                    try
+                    {
+                        formData = json["form"] as JObject ?? JObject.Parse(json["form"].ToString());
+                    }
+                    catch (JsonReaderException)
+                    {
+                        return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid form data.");
+                    }
+
+                    var settings = ActiveModule.OpenContentSettings();
+                    var formDef = new FormBuilder(settings.TemplateDir).BuildQuerySettings(settings.Template.Collection);
+                    formData = OpenContentWriteUtils.SanitizeWithDefinition(formData, formDef);
+                    mc.UpdateModuleSetting(moduleId, "query", formData.ToString(Formatting.None));
                 }
                 return Request.CreateResponse(HttpStatusCode.OK, new
                 {
@@ -1039,11 +1134,19 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateBuilder(JObject json)
         {
+            if (!(UserInfo?.UserID > 0))
+                return Request.CreateResponse(HttpStatusCode.Unauthorized);
+
+            var keyToken = json?["key"];
+            if (keyToken?.Type != JTokenType.String || !IsValidBuilderKey((string)keyToken))
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, "Invalid builder key.");
+
+
             bool builderV2 = App.Services.CreateGlobalSettingsRepository(ActiveModule.PortalID).IsBuilderV2();
             try
             {
@@ -1108,6 +1211,67 @@ namespace Satrabel.OpenContent.Components
                 return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
             }
         }
+
+        private static bool IsValidBuilderKey(string key)
+        {
+            return string.IsNullOrEmpty(key) ||
+                (key != "." && key != ".." && key.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
+        }
+
+        private static string ResolveBuilderFilePath(FileUri file, string templatePath)
+        {
+            string fullPath;
+            try
+            {
+                var mappedPath = file.PhysicalFilePath;
+                if (string.IsNullOrEmpty(mappedPath))
+                    return null;
+
+                fullPath = Path.GetFullPath(mappedPath);
+            }
+            catch (System.Web.HttpException)
+            {
+                return null;
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (PathTooLongException)
+            {
+                return null;
+            }
+
+            var parentPath = Path.GetDirectoryName(fullPath);
+            var trimmedTemplatePath = templatePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (parentPath == null ||
+                !string.Equals(parentPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), trimmedTemplatePath, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(Path.GetFileName(fullPath), file.FileName, StringComparison.Ordinal))
+                return null;
+
+            // Existing files must be ordinary files, not directories or links.
+            try
+            {
+                var attributes = File.GetAttributes(fullPath);
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    return null;
+            }
+            catch (FileNotFoundException)
+            {
+                // A builder file may not exist until its first save.
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // A missing template directory is handled by the caller's file operation.
+            }
+            catch (PathTooLongException)
+            {
+                return null;
+            }
+
+            return fullPath;
+        }
+
 
         #endregion
     }

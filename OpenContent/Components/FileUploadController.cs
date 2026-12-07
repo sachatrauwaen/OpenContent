@@ -86,7 +86,7 @@ namespace Satrabel.OpenContent.Components
 
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         [HttpPost]
-        //[IFrameSupportedValidateAntiForgeryToken]
+        [IFrameSupportedValidateAntiForgeryToken]
         public HttpResponseMessage DeleteFile()
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
@@ -120,46 +120,17 @@ namespace Satrabel.OpenContent.Components
                     secure = context.Request.Form["secure"] == "true";
                 }
 
-                string uploadfolder;
-                if (!string.IsNullOrEmpty(context.Request.Form["uploadfolder"])) // custom upload folder
-                {
-                    uploadfolder = context.Request.Form["uploadfolder"];
-                    if (uploadfolder.Contains("[ITEMUSERFOLDER]"))
-                    {
-                        if (!string.IsNullOrEmpty(context.Request.Form["itemId"]))
-                        {
-                            int itemId;
-                            if (int.TryParse(context.Request.Form["itemId"], out itemId))
-                            {
-                                var user = DotNetNuke.Entities.Users.UserController.GetUserById(PortalSettings.PortalId, itemId);
-                                if (user != null)
-                                {
-                                    var userFolder = _folderManager.GetUserFolder(user).FolderPath;
-                                    uploadfolder = uploadfolder.Replace("[ITEMUSERFOLDER]", userFolder);
-                                }
-                            }
-                        }
-
-                    }
-                    if (uploadfolder.Contains("[USERFOLDER]") && PortalSettings.UserId > -1)
-                    {
-                        var userFolder = _folderManager.GetUserFolder(PortalSettings.UserInfo).FolderPath;
-                        uploadfolder = uploadfolder.Replace("[USERFOLDER]", userFolder);
-                    }
-                    //uploadfolder = uploadfolder.Replace("[MODULEID]", PortalSettings.UserId.ToString());                        
-                }
-                else
-                {
-                    string uploadParentFolder = "OpenContent/" + (secure ? "Secure" : "") + "Files/";
-                    uploadfolder = uploadParentFolder + module.DataModule.ModuleId + "/";
-                    if (module.Settings.Manifest.DeleteFiles)
-                    {
-                        if (!string.IsNullOrEmpty(context.Request.Form["itemKey"]))
-                        {
-                            uploadfolder += context.Request.Form["itemKey"];
-                        }
-                    }
-                }
+                int itemUserId = 0;
+                int.TryParse(context.Request.Form["itemId"], out itemUserId);
+                string uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
+                    module,
+                    PortalSettings,
+                    _folderManager,
+                    context.Request.Form["uploadfolder"],
+                    secure,
+                    context.Request.Form["itemKey"],
+                    itemUserId,
+                    UploadFolderKind.ModuleFiles);
                 IFolderInfo uploadFolderInfo = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
                 if (uploadFolderInfo != null && !string.IsNullOrEmpty(fileName))
                 {
@@ -315,67 +286,60 @@ namespace Satrabel.OpenContent.Components
                         deleteOld = context.Request.Form["deleteOld"] == "true";
                     }
 
-                    string uploadfolder;
-                    if (!string.IsNullOrEmpty(context.Request.Form["hidden"]) && // cropped file
-                        context.Request.Form["hidden"] == "true")
-                    {
-                        //uploadfolder = "OpenContent/" + (secure ? "Secure" : "") + "Cropped/" + ActiveModule.ModuleID;
-                        uploadfolder = "OpenContent/" + (secure ? "Secure" : "") + "Cropped/" + module.DataModule.ModuleId;
-                        GetOrCreateFolder(secure, uploadfolder);
-                        if (!string.IsNullOrEmpty(context.Request.Form["itemKey"]))
-                        {
-                            uploadfolder += "/" + context.Request.Form["itemKey"];
-                            GetOrCreateFolder(secure, uploadfolder);
-                        }
-                        if (!string.IsNullOrEmpty(context.Request.Form["cropfolder"]))
-                        {
-                            uploadfolder = context.Request.Form["cropfolder"];
-                            GetOrCreateFolder(secure, uploadfolder);
-                        }
-                    }
-                    else if (!string.IsNullOrEmpty(context.Request.Form["uploadfolder"])) // custom upload folder
-                    {
-                        uploadfolder = context.Request.Form["uploadfolder"];
-                        uploadfolder = uploadfolder.TrimStart('/').TrimEnd('/');
-                        if (uploadfolder.Contains("[ITEMUSERFOLDER]"))
-                        {
-                            if (!string.IsNullOrEmpty(context.Request.Form["itemId"]))
-                            {
-                                int itemId;
-                                if (int.TryParse(context.Request.Form["itemId"], out itemId))
-                                {
-                                    var user = DotNetNuke.Entities.Users.UserController.GetUserById(PortalSettings.PortalId, itemId);
-                                    if (user != null)
-                                    {
-                                        var userFolder = _folderManager.GetUserFolder(user).FolderPath;
-                                        uploadfolder = uploadfolder.Replace("[ITEMUSERFOLDER]", userFolder);
-                                    }
-                                }
-                            }
+                    int itemUserId = 0;
+                    int.TryParse(context.Request.Form["itemId"], out itemUserId);
+                    bool isCropped = !string.IsNullOrEmpty(context.Request.Form["hidden"])
+                        && context.Request.Form["hidden"] == "true";
+                    string itemKeyForm = context.Request.Form["itemKey"];
 
-                        }
-                        if (uploadfolder.Contains("[USERFOLDER]") && PortalSettings.UserId > -1)
-                        {
-                            var userFolder = _folderManager.GetUserFolder(PortalSettings.UserInfo).FolderPath;
-                            uploadfolder = uploadfolder.Replace("[USERFOLDER]", userFolder);
-                        }
-                        //uploadfolder = uploadfolder.Replace("[MODULEID]", PortalSettings.UserId.ToString());                        
+                    string uploadfolder;
+                    if (isCropped)
+                    {
+                        uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
+                            module,
+                            PortalSettings,
+                            _folderManager,
+                            null,
+                            secure,
+                            itemKeyForm,
+                            itemUserId,
+                            UploadFolderKind.Cropped);
+                        uploadfolder = OpenContentUploadPathUtils.ResolveCropFolderOverride(
+                            module,
+                            context.Request.Form["cropfolder"],
+                            uploadfolder);
                     }
                     else
                     {
-                        string uploadParentFolder = "OpenContent/" + (secure ? "Secure" : "") + "Files/";
-                        GetOrCreateFolder(secure, uploadParentFolder);
-                        uploadfolder = uploadParentFolder + module.DataModule.ModuleId + "/";
-                        if (module.Settings.Manifest.DeleteFiles)
-                        {
-                            if (!string.IsNullOrEmpty(context.Request.Form["itemKey"]))
-                            {
-                                uploadfolder += context.Request.Form["itemKey"];
-                            }
-                            GetOrCreateFolder(secure, uploadfolder);
-                        }
+                        string requestedFolder = context.Request.Form["uploadfolder"];
+                        string itemKeyForPath = string.IsNullOrEmpty(requestedFolder) && !module.Settings.Manifest.DeleteFiles
+                            ? null
+                            : itemKeyForm;
+                        uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
+                            module,
+                            PortalSettings,
+                            _folderManager,
+                            requestedFolder,
+                            secure,
+                            itemKeyForPath,
+                            itemUserId,
+                            UploadFolderKind.ModuleFiles);
                     }
-                    IFolderInfo uploadFolderInfo = GetOrCreateFolder(secure, uploadfolder);
+
+                    if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, module.DataModule.ModuleId, true))
+                    {
+                        uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
+                            module,
+                            PortalSettings,
+                            _folderManager,
+                            null,
+                            secure,
+                            null,
+                            itemUserId,
+                            isCropped ? UploadFolderKind.Cropped : UploadFolderKind.ModuleFiles);
+                    }
+
+                    IFolderInfo uploadFolderInfo = GetOrCreateFolder(secure, uploadfolder, module.DataModule.ModuleId);
 
                     if (deleteOld && !string.IsNullOrEmpty(old))
                     {
@@ -462,8 +426,11 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        private IFolderInfo GetOrCreateFolder(bool secure, string uploadfolder)
+        private IFolderInfo GetOrCreateFolder(bool secure, string uploadfolder, int moduleId)
         {
+            if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, moduleId, allowUserFolderPaths: true))
+                throw new InvalidOperationException("Upload path is not allowed.");
+
             var userFolder = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
             if (userFolder == null)
             {
@@ -571,8 +538,10 @@ namespace Satrabel.OpenContent.Components
            {
                fileIcon = IconController.IconURL("File", "32x32");
            }
-           if (int.TryParse(context.Request.Form["width"], out int width) && width > 0 &&
-               int.TryParse(context.Request.Form["height"], out int height) && height > 0)
+           int width;
+           int height;
+           if (int.TryParse(context.Request.Form["width"], out width) && width > 0 &&
+               int.TryParse(context.Request.Form["height"], out height) && height > 0)
            {
 
                var image = Image.FromFile(fileInfo.PhysicalPath);

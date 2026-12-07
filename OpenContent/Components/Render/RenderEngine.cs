@@ -239,7 +239,8 @@ namespace Satrabel.OpenContent.Components.Render
         public void IncludeResourses(IPageContext page)
         {
             IncludeResourses(page, _renderinfo);
-            if (_renderinfo.Template != null && _renderinfo.Template.ClientSideData)
+            if (_renderinfo.Template != null &&
+                (_renderinfo.Template.ClientSideData || OpenContentUtils.FormExist(_settings.Template.ManifestFolderUri)))
             {
                 DotNetNuke.Framework.ServicesFramework.Instance.RequestAjaxScriptSupport();
                 DotNetNuke.Framework.ServicesFramework.Instance.RequestAjaxAntiForgerySupport();
@@ -652,6 +653,8 @@ namespace Satrabel.OpenContent.Components.Render
                             LogContext.Log(_module.ViewModule.ModuleId, logKey, "model", model);
                         }
                         HandlebarsEngine hbEngine = new HandlebarsEngine();
+                        if (files != null)
+                            return hbEngine.Execute(page, files, _renderinfo.Template.ManifestFolderUri.UrlFolder, model);
                         return hbEngine.Execute(page, template, model);
                     }
                 }
