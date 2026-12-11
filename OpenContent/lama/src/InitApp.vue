@@ -536,7 +536,8 @@
                         self.message = data.Error;
                         return;
                     }
-                    if (!data.DataNeeded) {
+                    // data available and no template settings to fill in: done, show the module
+                    if (!data.DataNeeded && !(data.SettingsNeeded && !data.SettingsDefined)) {
                         self.loading = false;
                         location.reload(true);
                         return;
