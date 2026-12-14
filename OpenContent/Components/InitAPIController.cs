@@ -280,19 +280,32 @@ namespace Satrabel.OpenContent.Components
             ModuleController mc = new ModuleController();
 
 
+            // keep ActiveModule.ModuleSettings in sync with the db, so the settings used further on point to the right data module
+            if (ActiveModule.ModuleSettings["portalid"] != null)
+            {
+                mc.DeleteModuleSetting(ActiveModule.ModuleID, "portalid");
+                ActiveModule.ModuleSettings.Remove("portalid");
+            }
             if (!input.otherModule) // this module
             {
-                if (ActiveModule.ModuleSettings["tabid"] != null )
+                if (ActiveModule.ModuleSettings["tabid"] != null)
+                {
                     mc.DeleteModuleSetting(ActiveModule.ModuleID, "tabid");
-
+                    ActiveModule.ModuleSettings.Remove("tabid");
+                }
                 if (ActiveModule.ModuleSettings["moduleid"] != null)
+                {
                     mc.DeleteModuleSetting(ActiveModule.ModuleID, "moduleid");
+                    ActiveModule.ModuleSettings.Remove("moduleid");
+                }
             }
             else // other module
             {
                 var dsModule = (new ModuleController()).GetTabModule(input.tabModuleId);
                 mc.UpdateModuleSetting(ActiveModule.ModuleID, "tabid", dsModule.TabID.ToString());
                 mc.UpdateModuleSetting(ActiveModule.ModuleID, "moduleid", dsModule.ModuleID.ToString());
+                ActiveModule.ModuleSettings["tabid"] = dsModule.TabID.ToString();
+                ActiveModule.ModuleSettings["moduleid"] = dsModule.ModuleID.ToString();
             }
             if (!input.newTemplate) // existing
             {
@@ -367,7 +380,8 @@ namespace Satrabel.OpenContent.Components
                 IDataSource ds = DataSourceManager.GetDataSource(settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
                 var dataFilename = templateManifest.MainTemplateUri().PhysicalFullDirectory + "\\data.json";
-                if (File.Exists(dataFilename))
+                // never add demo data when the data comes from another module
+                if (!input.otherModule && File.Exists(dataFilename))
                 {
                     ds.Add(dsContext, JObject.Parse(File.ReadAllText(dataFilename)));
                     defaultData = true;
