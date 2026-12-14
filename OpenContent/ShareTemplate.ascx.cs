@@ -380,8 +380,9 @@ namespace Satrabel.OpenContent
         */
         protected void lbCopy_Click(object sender, EventArgs e)
         {
+            string oldFolder;
             if (!OpenContentUtils.TryResolveCopySourceTemplateFolder(
-                    PortalSettings, ModuleId, ddlCopyTemplate.SelectedValue, GetModuleSubDir(), out string oldFolder))
+                    PortalSettings, ModuleId, ddlCopyTemplate.SelectedValue, GetModuleSubDir(), out oldFolder))
             {
                 DotNetNuke.UI.Skins.Skin.AddModuleMessage(this, "Invalid template.", DotNetNuke.UI.Skins.Controls.ModuleMessage.ModuleMessageType.RedError);
                 return;

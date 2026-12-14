@@ -371,7 +371,8 @@ namespace Satrabel.OpenContent.Components.Datasource
                     payload?.Remove("formSettings");
 
                 ISet<int> allowedAttachmentFileIds = null;
-                if (data["__allowedFormAttachmentFileIds"] is JArray allowedIds)
+                var allowedIds = data["__allowedFormAttachmentFileIds"] as JArray;
+                if (allowedIds != null)
                 {
                     allowedAttachmentFileIds = new HashSet<int>();
                     foreach (var id in allowedIds)

@@ -891,12 +891,15 @@ namespace Satrabel.OpenContent.Components
                 string fileName = FileUploadController.CleanUpFileName(Path.GetFileName(urlPath));
                 if (file == null && req.url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
+                    byte[] imageBytes;
+                    string suggestedExtension;
+                    string downloadError;
                     if (!SafeRemoteImageDownload.TryDownload(
                             req.url,
                             Logger,
-                            out byte[] imageBytes,
-                            out string suggestedExtension,
-                            out string downloadError))
+                            out imageBytes,
+                            out suggestedExtension,
+                            out downloadError))
                     {
                         return CreateDownloadFileError(downloadError ?? SafeRemoteImageDownload.DownloadFailedMessage);
                     }

@@ -33,7 +33,8 @@ namespace Satrabel.OpenContent.Components.Dnn
             suggestedExtension = null;
             errorMessage = null;
 
-            if (!TryParseAndValidateUrl(url, out var uri, out errorMessage))
+            Uri uri;
+            if (!TryParseAndValidateUrl(url, out uri, out errorMessage))
             {
                 return false;
             }
@@ -162,7 +163,8 @@ namespace Satrabel.OpenContent.Components.Dnn
             errorMessage = null;
             IPAddress[] addresses;
 
-            if (IPAddress.TryParse(uri.Host, out var literal))
+            IPAddress literal;
+            if (IPAddress.TryParse(uri.Host, out literal))
             {
                 addresses = new[] { literal };
             }

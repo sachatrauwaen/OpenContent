@@ -17,8 +17,8 @@ namespace Satrabel.OpenContent.Components.Form
     public static class FormSubmitGuard
     {
         public const int MaxFilesPerSubmit = 10;
-        public const int MaxFileBytes = 25_000_000;
-        public const int MaxTotalBytesPerSubmit = 50_000_000;
+        public const int MaxFileBytes = 25000000;
+        public const int MaxTotalBytesPerSubmit = 50000000;
 
         private const int RateLimitMaxRequests = 20;
         private const int RateLimitWindowSeconds = 600;
