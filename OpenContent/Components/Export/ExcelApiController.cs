@@ -13,6 +13,8 @@ using Satrabel.OpenContent.Components.Files;
 using Satrabel.OpenContent.Components.Querying;
 using System.Linq;
 using Satrabel.OpenContent.Components.Rest;
+using Satrabel.OpenContent.Components.Lucene;
+using Satrabel.OpenContent.Components.Datasource.Search;
 using Newtonsoft.Json;
 
 namespace Satrabel.OpenContent.Components.Export
@@ -67,7 +69,7 @@ namespace Satrabel.OpenContent.Components.Export
 
                     if (string.IsNullOrEmpty(queryName))
                     {
-                        var dsItems = ds.GetAll(dsContext, queryBuilder.Select);
+                        var dsItems = GetLuceneDataItems(ds, dsContext, queryBuilder.Select);
                         dataList = dsItems.Items;
                         filename = dsContext.Collection;
                     }
@@ -77,7 +79,7 @@ namespace Satrabel.OpenContent.Components.Export
                         var query = qds?.GetQueries(dsContext).SingleOrDefault(q => q.Name == queryName);
                         if (query != null)
                         {
-                            var dsItems = query.GetAll(dsContext, queryBuilder.Select);
+                            var dsItems = GetLuceneDataItems(ds, dsContext, queryBuilder.Select, query);
                             dataList = dsItems.Items;
                         }
                     }
@@ -125,7 +127,7 @@ namespace Satrabel.OpenContent.Components.Export
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
 
-                var dsItems = ds.GetAll(dsContext, queryBuilder.Select);
+                var dsItems = GetLuceneDataItems(ds, dsContext, queryBuilder.Select);
                 dataList = dsItems.Items;
             }
 
@@ -140,6 +142,23 @@ namespace Satrabel.OpenContent.Components.Export
 
             var fileBytes = ExcelUtils.CreateExcel(res);
             return ExcelUtils.CreateExcelResponseMessage(fileName, fileBytes);
+        }
+
+        private IDataItems GetLuceneDataItems(IDataSource ds, DataSourceContext dsContext, Select select, IDataQuery namedQuery = null)
+        {
+            var openContentDs = ds as OpenContentDataSource;
+            var exportLimits = UserInfo.UserID > 0 ? PaginationLimits.Export : PaginationLimits.Client;
+            if (openContentDs != null && namedQuery == null)
+            {
+                return openContentDs.GetAll(dsContext, select, exportLimits);
+            }
+
+            if (namedQuery != null)
+            {
+                return namedQuery.GetAll(dsContext, select);
+            }
+
+            return ds.GetAll(dsContext, select);
         }
 
         private static string GenerateTemplateFromModel(IDictionary<string, object> model, FileUri rssTemplate)

@@ -120,8 +120,7 @@ namespace Satrabel.OpenContent.Components
                     secure = context.Request.Form["secure"] == "true";
                 }
 
-                int itemUserId = 0;
-                int.TryParse(context.Request.Form["itemId"], out itemUserId);
+                string itemId = context.Request.Form["itemId"];
                 string uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
                     module,
                     PortalSettings,
@@ -129,30 +128,13 @@ namespace Satrabel.OpenContent.Components
                     context.Request.Form["uploadfolder"],
                     secure,
                     context.Request.Form["itemKey"],
-                    itemUserId,
+                    itemId,
                     UploadFolderKind.ModuleFiles);
                 IFolderInfo uploadFolderInfo = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
                 if (uploadFolderInfo != null && !string.IsNullOrEmpty(fileName))
                 {
-                    IFileInfo oldfileInfo = null;
-                    if (fileName.StartsWith(@"/LinkClick.aspx", StringComparison.OrdinalIgnoreCase) && fileName.Contains("fileticket="))
-                    {
-                        string queryString = fileName.Substring(fileName.IndexOf('?') + 1);
-                        NameValueCollection queryParameters = HttpUtility.ParseQueryString(queryString);
-                        int fileId = FileLinkClickController.Instance.GetFileIdFromLinkClick(queryParameters);
-                        if (fileId > 0)
-                        {
-                            oldfileInfo = _fileManager.GetFile(fileId);
-                        }
-                    }
-                    else
-                    {
-                        oldfileInfo = _fileManager.GetFile(uploadFolderInfo, fileName);
-                    }
-                    if (oldfileInfo != null)
-                    {
-                        _fileManager.DeleteFile(oldfileInfo);
-                    }
+                    var oldfileInfo = ResolveFileFromReference(fileName, uploadFolderInfo);
+                    TryDeleteOldModuleFile(oldfileInfo, module, itemId);
                 }
             }
             catch (Exception exc)
@@ -286,8 +268,7 @@ namespace Satrabel.OpenContent.Components
                         deleteOld = context.Request.Form["deleteOld"] == "true";
                     }
 
-                    int itemUserId = 0;
-                    int.TryParse(context.Request.Form["itemId"], out itemUserId);
+                    string itemId = context.Request.Form["itemId"];
                     bool isCropped = !string.IsNullOrEmpty(context.Request.Form["hidden"])
                         && context.Request.Form["hidden"] == "true";
                     string itemKeyForm = context.Request.Form["itemKey"];
@@ -302,7 +283,7 @@ namespace Satrabel.OpenContent.Components
                             null,
                             secure,
                             itemKeyForm,
-                            itemUserId,
+                            itemId,
                             UploadFolderKind.Cropped);
                         uploadfolder = OpenContentUploadPathUtils.ResolveCropFolderOverride(
                             module,
@@ -322,11 +303,11 @@ namespace Satrabel.OpenContent.Components
                             requestedFolder,
                             secure,
                             itemKeyForPath,
-                            itemUserId,
+                            itemId,
                             UploadFolderKind.ModuleFiles);
                     }
 
-                    if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, module.DataModule.ModuleId, true))
+                    if (!OpenContentUploadPathUtils.IsAllowedUploadPath(module, PortalSettings, _folderManager, uploadfolder, true, itemId))
                     {
                         uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
                             module,
@@ -335,33 +316,16 @@ namespace Satrabel.OpenContent.Components
                             null,
                             secure,
                             null,
-                            itemUserId,
+                            itemId,
                             isCropped ? UploadFolderKind.Cropped : UploadFolderKind.ModuleFiles);
                     }
 
-                    IFolderInfo uploadFolderInfo = GetOrCreateFolder(secure, uploadfolder, module.DataModule.ModuleId);
+                    IFolderInfo uploadFolderInfo = GetOrCreateFolder(secure, uploadfolder, module, itemId);
 
                     if (deleteOld && !string.IsNullOrEmpty(old))
                     {
-                        IFileInfo oldfileInfo = null;
-                        if (old.StartsWith(@"/LinkClick.aspx", StringComparison.OrdinalIgnoreCase) && old.Contains("fileticket="))
-                        {
-                            string queryString = old.Substring(old.IndexOf('?') + 1);
-                            NameValueCollection queryParameters = HttpUtility.ParseQueryString(queryString);
-                            int fileId = FileLinkClickController.Instance.GetFileIdFromLinkClick(queryParameters);
-                            if (fileId > 0)
-                            {
-                                oldfileInfo = _fileManager.GetFile(fileId);
-                            }
-                        }
-                        else
-                        {
-                            oldfileInfo = _fileManager.GetFile(uploadFolderInfo, Path.GetFileName(old));
-                        }
-                        if (oldfileInfo != null)
-                        {
-                            _fileManager.DeleteFile(oldfileInfo);
-                        }
+                        var oldfileInfo = ResolveFileFromReference(old, uploadFolderInfo);
+                        TryDeleteOldModuleFile(oldfileInfo, module, itemId);
                     }
 
                     int suffix = 0;
@@ -426,9 +390,38 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        private IFolderInfo GetOrCreateFolder(bool secure, string uploadfolder, int moduleId)
+        private IFileInfo ResolveFileFromReference(string reference, IFolderInfo uploadFolder)
         {
-            if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, moduleId, allowUserFolderPaths: true))
+            if (string.IsNullOrEmpty(reference) || uploadFolder == null)
+                return null;
+
+            if (reference.StartsWith(@"/LinkClick.aspx", StringComparison.OrdinalIgnoreCase) && reference.Contains("fileticket="))
+            {
+                string queryString = reference.Substring(reference.IndexOf('?') + 1);
+                NameValueCollection queryParameters = HttpUtility.ParseQueryString(queryString);
+                int fileId = FileLinkClickController.Instance.GetFileIdFromLinkClick(queryParameters);
+                if (fileId > 0)
+                    return _fileManager.GetFile(fileId);
+                return null;
+            }
+
+            return _fileManager.GetFile(uploadFolder, Path.GetFileName(reference));
+        }
+
+        private void TryDeleteOldModuleFile(IFileInfo file, OpenContentModuleConfig module, string itemId)
+        {
+            if (file == null)
+                return;
+
+            if (OpenContentUploadPathUtils.CanDeleteModuleUploadFile(file, module, PortalSettings, _folderManager, itemId))
+                _fileManager.DeleteFile(file);
+            else
+                Logger.Warn($"Skipped delete for file id {file.FileId}: portal, folder, or permission check failed.");
+        }
+
+        private IFolderInfo GetOrCreateFolder(bool secure, string uploadfolder, OpenContentModuleConfig module, string itemId)
+        {
+            if (!OpenContentUploadPathUtils.IsAllowedUploadPath(module, PortalSettings, _folderManager, uploadfolder, true, itemId))
                 throw new InvalidOperationException("Upload path is not allowed.");
 
             var userFolder = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);

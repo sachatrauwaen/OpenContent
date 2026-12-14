@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Newtonsoft.Json.Linq;
 using Satrabel.OpenContent.Components.Json;
 
 namespace Satrabel.OpenContent.Components.Manifest
@@ -161,6 +162,49 @@ namespace Satrabel.OpenContent.Components.Manifest
         internal static bool GetEditRoleAllItems(this Manifest manifest)
         {
             return manifest == null ? false : manifest.EditRoleAllItems;
+        }
+
+        internal static string GetCollectionEditRole(this Manifest manifest, string collection)
+        {
+            var role = GetCollectionPermissionString(manifest, collection, "editRole");
+            return !string.IsNullOrEmpty(role) ? role : manifest.GetEditRole();
+        }
+
+        internal static bool GetCollectionEditRoleAllItems(this Manifest manifest, string collection)
+        {
+            var entry = GetCollectionPermissionEntry(manifest, collection);
+            if (entry?["editRoleAllItems"] != null)
+                return entry["editRoleAllItems"].Value<bool>();
+            return manifest.GetEditRoleAllItems();
+        }
+
+        internal static string GetCollectionViewRole(this Manifest manifest, string collection)
+        {
+            return GetCollectionPermissionString(manifest, collection, "viewRole");
+        }
+
+        private static string GetCollectionPermissionString(Manifest manifest, string collection, string propertyName)
+        {
+            var entry = GetCollectionPermissionEntry(manifest, collection);
+            return entry?[propertyName]?.Value<string>();
+        }
+
+        private static JObject GetCollectionPermissionEntry(Manifest manifest, string collection)
+        {
+            if (manifest?.Permissions == null || string.IsNullOrEmpty(collection))
+                return null;
+
+            var collections = manifest.Permissions["collections"] as JObject;
+            if (collections == null)
+                return null;
+
+            foreach (var prop in collections.Properties())
+            {
+                if (string.Equals(prop.Name, collection, StringComparison.OrdinalIgnoreCase))
+                    return prop.Value as JObject;
+            }
+
+            return null;
         }
     }
 }

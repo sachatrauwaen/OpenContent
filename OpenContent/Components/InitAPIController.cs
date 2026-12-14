@@ -291,6 +291,13 @@ namespace Satrabel.OpenContent.Components
             else // other module
             {
                 var dsModule = (new ModuleController()).GetTabModule(input.tabModuleId);
+                if (!DnnPermissionsUtils.TryValidateDataModuleBinding(ActiveModule, dsModule, UserInfo, out var bindError))
+                {
+                    return new ModuleStateDto()
+                    {
+                        Error = bindError
+                    };
+                }
                 mc.UpdateModuleSetting(ActiveModule.ModuleID, "tabid", dsModule.TabID.ToString());
                 mc.UpdateModuleSetting(ActiveModule.ModuleID, "moduleid", dsModule.ModuleID.ToString());
             }
@@ -305,8 +312,23 @@ namespace Satrabel.OpenContent.Components
                 {
                     if (!input.fromWeb) // site
                     {
-                        string oldFolder = HostingEnvironment.MapPath(input.template);
-                        var template = OpenContentUtils.CopyTemplate(ActiveModule.PortalID, oldFolder, input.templateName);
+                        if (!OpenContentUtils.IsValidNewTemplateName(input.templateName))
+                        {
+                            return new ModuleStateDto()
+                            {
+                                Error = "Invalid template name."
+                            };
+                        }
+                        if (!OpenContentUtils.TryResolveCopySourceTemplateFolder(
+                                PortalSettings, ActiveModule.ModuleID, input.template, App.Config.Opencontent, out string oldFolder))
+                        {
+                            return new ModuleStateDto()
+                            {
+                                Error = "Invalid template."
+                            };
+                        }
+                        var template = OpenContentUtils.CopyTemplate(
+                            PortalSettings, ActiveModule.ModuleID, oldFolder, input.templateName, App.Config.Opencontent);
                         mc.UpdateModuleSetting(ActiveModule.ModuleID, "template", template);
                         ActiveModule.ModuleSettings["template"] = template;
                     }
@@ -386,10 +408,12 @@ namespace Satrabel.OpenContent.Components
             }
             if (ActiveModule.ModuleTitle == "OpenContent")
             {
-                //string basePath = HostingEnvironment.MapPath(GetSiteTemplateFolder(portalSettings, moduleSubDir));
-                string templateName = Path.GetDirectoryName(input.template);
-                templateName = templateName.Substring(templateName.LastIndexOf('\\')+1);
-                ActiveModule.UpdateModuleTitle(templateName + " - " + (string.IsNullOrEmpty(templateManifest.Title) ? templateManifest.Key.ShortKey : templateManifest.Title));
+                string displayName = string.IsNullOrEmpty(templateManifest.Title)
+                    ? templateManifest.Key.ShortKey
+                    : templateManifest.Title;
+                ActiveModule.UpdateModuleTitle(input.newTemplate && !input.fromWeb
+                    ? input.templateName + " - " + displayName
+                    : displayName);
             }
             return new ModuleStateDto()
             {

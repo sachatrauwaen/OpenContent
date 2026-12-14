@@ -1,8 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using DotNetNuke.Entities.Portals;
 using DotNetNuke.Entities.Users;
+using DotNetNuke.Security.Permissions;
 using DotNetNuke.Services.FileSystem;
+using Satrabel.OpenContent.Components.Datasource;
+using Satrabel.OpenContent.Components;
+using Satrabel.OpenContent.Components.Manifest;
 
 namespace Satrabel.OpenContent.Components.Dnn
 {
@@ -48,7 +53,7 @@ namespace Satrabel.OpenContent.Components.Dnn
             string requestedFolder,
             bool secure,
             string itemKey,
-            int itemUserId)
+            string itemId)
         {
             int moduleId = module.DataModule.ModuleId;
             string safeItemKey = SanitizeItemKey(itemKey);
@@ -70,15 +75,16 @@ namespace Satrabel.OpenContent.Components.Dnn
                 requestedFolder,
                 secure,
                 keyForCustom,
-                itemUserId,
+                itemId,
                 UploadFolderKind.ModuleFiles);
         }
 
         public static bool TryGetExistingAllowedFolder(
             IFolderManager folderManager,
-            int portalId,
-            int moduleId,
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
             string rawPath,
+            string itemId,
             out IFolderInfo folder)
         {
             folder = null;
@@ -86,23 +92,58 @@ namespace Satrabel.OpenContent.Components.Dnn
             if (!TryNormalizeFolderPath(rawPath ?? string.Empty, out path))
                 return false;
 
-            if (!IsAllowedUploadPath(path, moduleId, allowUserFolderPaths: true))
+            var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
+            if (!IsAllowedUploadPath(path, module.DataModule.ModuleId, allowUserFolderPaths: true, allowedUserPaths))
                 return false;
 
-            folder = folderManager.GetFolder(portalId, path.TrimEnd('/'));
+            folder = folderManager.GetFolder(portalSettings.PortalId, path.TrimEnd('/'));
             return folder != null;
         }
 
+        public static bool IsAllowedUploadPath(
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
+            IFolderManager folderManager,
+            string folderPath,
+            bool allowUserFolderPaths,
+            string itemId)
+        {
+            IEnumerable<string> allowedUserPaths = allowUserFolderPaths
+                ? GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId)
+                : null;
+            return IsAllowedUploadPath(folderPath, module.DataModule.ModuleId, allowUserFolderPaths, allowedUserPaths);
+        }
+
         public static bool IsAllowedUploadPath(string folderPath, int moduleId, bool allowUserFolderPaths)
+        {
+            return IsAllowedUploadPath(folderPath, moduleId, allowUserFolderPaths, null);
+        }
+
+        public static bool IsAllowedUploadPath(
+            string folderPath,
+            int moduleId,
+            bool allowUserFolderPaths,
+            IEnumerable<string> allowedUserFolderPaths)
         {
             string path;
             if (!TryNormalizeFolderPath(folderPath, out path))
                 return false;
 
-            path = path.TrimEnd('/') + "/";
+            string pathWithSlash = path.TrimEnd('/') + "/";
 
-            if (allowUserFolderPaths && path.StartsWith("Users/", StringComparison.OrdinalIgnoreCase))
-                return true;
+            if (allowUserFolderPaths && allowedUserFolderPaths != null)
+            {
+                foreach (var userFolder in allowedUserFolderPaths)
+                {
+                    if (string.IsNullOrEmpty(userFolder))
+                        continue;
+
+                    var prefix = userFolder.TrimEnd('/');
+                    if (path.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+                        || pathWithSlash.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
 
             string[] allowedPrefixes =
             {
@@ -111,14 +152,85 @@ namespace Satrabel.OpenContent.Components.Dnn
                 "OpenContent/Secure/Files/" + moduleId + "/",
                 "OpenContent/Cropped/" + moduleId + "/",
                 "OpenContent/Secure/Cropped/" + moduleId + "/",
-                "OpenContent/Files/",
-                "OpenContent/Secure/Files/",
-                "OpenContent/Cropped/",
-                "OpenContent/Secure/Cropped/",
-                "OpenContent/FormFiles/",
             };
 
-            return allowedPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+            return allowedPrefixes.Any(prefix => pathWithSlash.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public static IEnumerable<string> GetAllowedUserFolderPaths(
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
+            IFolderManager folderManager,
+            string itemId)
+        {
+            var paths = new List<string>();
+            var current = GetCurrentUserFolderPath(portalSettings, folderManager);
+            if (!string.IsNullOrEmpty(current))
+                paths.Add(current);
+
+            int? ownerUserId = TryGetAuthorizedItemOwnerUserId(module, portalSettings, itemId);
+            if (ownerUserId.HasValue && ownerUserId.Value > 0)
+            {
+                var owner = UserController.GetUserById(portalSettings.PortalId, ownerUserId.Value);
+                if (owner != null)
+                {
+                    var ownerPath = folderManager.GetUserFolder(owner).FolderPath.TrimEnd('/');
+                    if (!paths.Any(p => p.Equals(ownerPath, StringComparison.OrdinalIgnoreCase)))
+                        paths.Add(ownerPath);
+                }
+            }
+
+            return paths;
+        }
+
+        public static string GetCurrentUserFolderPath(PortalSettings portalSettings, IFolderManager folderManager)
+        {
+            if (portalSettings == null || folderManager == null || portalSettings.UserId <= -1)
+                return null;
+
+            return folderManager.GetUserFolder(portalSettings.UserInfo).FolderPath.TrimEnd('/');
+        }
+
+        public static int? TryGetAuthorizedItemOwnerUserId(
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
+            string itemId)
+        {
+            if (module == null || portalSettings == null)
+                return null;
+
+            try
+            {
+                var manifest = module.Settings.Template.Manifest;
+                IDataSource ds = DataSourceManager.GetDataSource(manifest.DataSource);
+                var dsContext = OpenContentUtils.CreateDataContext(module, portalSettings.UserId);
+                IDataItem dsItem;
+
+                if (module.IsListMode())
+                {
+                    if (string.IsNullOrEmpty(itemId) || itemId == "-1")
+                        return null;
+                    dsItem = ds.Get(dsContext, itemId);
+                }
+                else
+                {
+                    dsContext.Single = true;
+                    dsItem = ds.Get(dsContext, null);
+                }
+
+                if (dsItem == null)
+                    return null;
+
+                int createdByUserId = dsItem.CreatedByUserId;
+                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserId))
+                    return null;
+
+                return createdByUserId;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public static string ResolveUploadFolder(
@@ -128,7 +240,7 @@ namespace Satrabel.OpenContent.Components.Dnn
             string requestedFolder,
             bool secure,
             string itemKey,
-            int itemUserId,
+            string itemId,
             UploadFolderKind kind)
         {
             int moduleId = module.DataModule.ModuleId;
@@ -142,9 +254,10 @@ namespace Satrabel.OpenContent.Components.Dnn
             if (!TryNormalizeFolderPath(requestedFolder, out folder))
                 return AppendItemKey(defaultFolder, safeItemKey);
 
-            folder = ApplyFolderTokens(folder, portalSettings, folderManager, itemUserId);
+            folder = ApplyFolderTokens(folder, module, portalSettings, folderManager, itemId);
 
-            if (!IsAllowedUploadPath(folder, moduleId, allowUserFolderPaths: true))
+            var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
+            if (!IsAllowedUploadPath(folder, moduleId, allowUserFolderPaths: true, allowedUserPaths))
                 return AppendItemKey(defaultFolder, safeItemKey);
 
             return AppendItemKey(folder, safeItemKey);
@@ -171,9 +284,10 @@ namespace Satrabel.OpenContent.Components.Dnn
 
         private static string ApplyFolderTokens(
             string folder,
+            OpenContentModuleConfig module,
             PortalSettings portalSettings,
             IFolderManager folderManager,
-            int itemUserId)
+            string itemId)
         {
             if (folder.Contains("[USERFOLDER]") && portalSettings.UserId > -1)
             {
@@ -181,13 +295,17 @@ namespace Satrabel.OpenContent.Components.Dnn
                 folder = folder.Replace("[USERFOLDER]", userFolder);
             }
 
-            if (folder.Contains("[ITEMUSERFOLDER]") && itemUserId > 0)
+            if (folder.Contains("[ITEMUSERFOLDER]"))
             {
-                var user = UserController.GetUserById(portalSettings.PortalId, itemUserId);
-                if (user != null)
+                int? ownerUserId = TryGetAuthorizedItemOwnerUserId(module, portalSettings, itemId);
+                if (ownerUserId.HasValue && ownerUserId.Value > 0)
                 {
-                    var userFolder = folderManager.GetUserFolder(user).FolderPath.TrimEnd('/');
-                    folder = folder.Replace("[ITEMUSERFOLDER]", userFolder);
+                    var user = UserController.GetUserById(portalSettings.PortalId, ownerUserId.Value);
+                    if (user != null)
+                    {
+                        var userFolder = folderManager.GetUserFolder(user).FolderPath.TrimEnd('/');
+                        folder = folder.Replace("[ITEMUSERFOLDER]", userFolder);
+                    }
                 }
             }
 
@@ -213,6 +331,98 @@ namespace Satrabel.OpenContent.Components.Dnn
                 return folder;
 
             return folder.TrimEnd('/') + "/" + itemKey;
+        }
+
+        public static string GetFormSubmissionUploadFolder(int moduleId, string sessionId)
+        {
+            if (moduleId <= 0 || string.IsNullOrWhiteSpace(sessionId))
+                return null;
+
+            if (sessionId.Any(c => c == '/' || c == '\\' || c == '.' || c == ':'))
+                return null;
+
+            return "OpenContent/FormFiles/" + moduleId + "/" + sessionId.Trim();
+        }
+
+        public static IFolderInfo GetOrCreateSecureFolder(IFolderManager folderManager, int portalId, string folderPath)
+        {
+            if (folderManager == null || portalId < 0 || string.IsNullOrWhiteSpace(folderPath))
+                return null;
+
+            string path;
+            if (!TryNormalizeFolderPath(folderPath, out path))
+                return null;
+
+            var existing = folderManager.GetFolder(portalId, path);
+            if (existing != null)
+                return existing;
+
+            var folderMapping = FolderMappingController.Instance.GetFolderMapping(portalId, "Secure");
+            string parentFolder = "";
+            foreach (var segment in path.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                parentFolder = (parentFolder + "/" + segment).Trim('/');
+                var dnnFolder = folderManager.GetFolder(portalId, parentFolder);
+                if (dnnFolder == null)
+                    folderManager.AddFolder(folderMapping, parentFolder);
+            }
+
+            return folderManager.GetFolder(portalId, path);
+        }
+
+        public static bool IsFormSubmissionAttachment(IFileInfo file, int portalId, int moduleId)
+        {
+            if (file == null || moduleId <= 0 || portalId < 0)
+                return false;
+
+            var folder = FolderManager.Instance.GetFolder(file.FolderId);
+            if (folder == null || folder.PortalID != portalId)
+                return false;
+
+            string path;
+            if (!TryNormalizeFolderPath(folder.FolderPath, out path))
+                return false;
+
+            string requiredPrefix = "OpenContent/FormFiles/" + moduleId;
+            return path.Equals(requiredPrefix, StringComparison.OrdinalIgnoreCase)
+                   || path.StartsWith(requiredPrefix + "/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool CanDeleteModuleUploadFile(
+            IFileInfo file,
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
+            IFolderManager folderManager,
+            string itemId)
+        {
+            if (file == null || module == null || portalSettings == null || folderManager == null)
+                return false;
+
+            int portalId = portalSettings.PortalId;
+            int moduleId = module.DataModule.ModuleId;
+            if (moduleId <= 0 || portalId < 0)
+                return false;
+
+            if (file.PortalId != portalId)
+                return false;
+
+            var folder = folderManager.GetFolder(file.FolderId);
+            if (folder == null || folder.PortalID != portalId)
+                return false;
+
+            string path;
+            if (!TryNormalizeFolderPath(folder.FolderPath, out path))
+                return false;
+
+            var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
+            if (!IsAllowedUploadPath(path, moduleId, allowUserFolderPaths: true, allowedUserPaths))
+                return false;
+
+            var folderInfo = folder as FolderInfo;
+            if (folderInfo == null)
+                return false;
+
+            return FolderPermissionController.CanDeleteFolder(folderInfo);
         }
     }
 

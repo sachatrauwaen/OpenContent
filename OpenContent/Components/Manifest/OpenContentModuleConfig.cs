@@ -59,7 +59,8 @@ namespace Satrabel.OpenContent.Components
             {
                 if (Settings.ModuleId > 0 && _dataModule == null)
                 {
-                    _dataModule = new OpenContentModuleInfo(PortalId, Settings.TabId, Settings.ModuleId);
+                    var dataPortalId = Settings.IsOtherPortal ? Settings.PortalId : PortalId;
+                    _dataModule = new OpenContentModuleInfo(dataPortalId, Settings.TabId, Settings.ModuleId);
                 }
                 else if (_dataModule == null)
                 {

@@ -200,12 +200,17 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public virtual IDataItems GetAll(DataSourceContext context, Select selectQuery)
         {
+            return GetAll(context, selectQuery, PaginationLimits.Client);
+        }
+
+        internal IDataItems GetAll(DataSourceContext context, Select selectQuery, PaginationLimits paginationLimits)
+        {
             if (selectQuery == null)
             {
                 return GetAll(context);
             }
 
-            SelectQueryDefinition def = BuildQuery(context, selectQuery);
+            SelectQueryDefinition def = BuildQuery(context, selectQuery, paginationLimits);
             OpenContentController ctrl = new OpenContentController(context.PortalId);
             SearchResults docs = LuceneController.Instance.Search(OpenContentInfo.GetScope(GetModuleId(context), context.Collection), def.Filter, def.Query, def.Sort, def.PageSize, def.PageIndex);
 
@@ -231,10 +236,10 @@ namespace Satrabel.OpenContent.Components.Datasource
             };
         }
 
-        private static SelectQueryDefinition BuildQuery(DataSourceContext context, Select selectQuery)
+        private static SelectQueryDefinition BuildQuery(DataSourceContext context, Select selectQuery, PaginationLimits paginationLimits)
         {
             SelectQueryDefinition def = new SelectQueryDefinition();
-            def.Build(selectQuery, context.CurrentCultureCode);
+            def.Build(selectQuery, context.CurrentCultureCode, paginationLimits);
             if (LogContext.IsLogActive)
             {
                 var logKey = "Lucene query";
@@ -326,7 +331,7 @@ namespace Satrabel.OpenContent.Components.Datasource
                 notifData["form"]["action"] = action;
                 notifData["formSettings"] = new JObject();
                 notifData["formSettings"] = context.Options;
-                FormUtils.FormSubmit(notifData);
+                FormUtils.FormSubmit(notifData, null, context.PortalId, GetModuleId(context));
             }
         }
 
@@ -357,6 +362,26 @@ namespace Satrabel.OpenContent.Components.Datasource
         {
             if (action == "FormSubmit")
             {
+                var moduleInfo = ModuleController.Instance.GetModule(GetModuleId(context), context.PortalId, true);
+                string jsonFormSettings = moduleInfo?.ModuleSettings["formsettings"] as string;
+                var payload = data as JObject;
+                if (!string.IsNullOrEmpty(jsonFormSettings))
+                    payload["formSettings"] = JObject.Parse(jsonFormSettings);
+                else
+                    payload?.Remove("formSettings");
+
+                ISet<int> allowedAttachmentFileIds = null;
+                if (data["__allowedFormAttachmentFileIds"] is JArray allowedIds)
+                {
+                    allowedAttachmentFileIds = new HashSet<int>();
+                    foreach (var id in allowedIds)
+                    {
+                        if (id.Type == JTokenType.Integer)
+                            allowedAttachmentFileIds.Add(id.Value<int>());
+                    }
+                }
+                payload?.Remove("__allowedFormAttachmentFileIds");
+
                 if (data["form"]["approvalEnabled"] != null && data["form"]["approvalEnabled"].Value<bool>() == true)
                 {
                     data["form"]["approved"] = false;
@@ -384,7 +409,12 @@ namespace Satrabel.OpenContent.Components.Datasource
                     LuceneController.Instance.Add(content, indexConfig);
                     LuceneController.Instance.Commit();
                 }
-                return FormUtils.FormSubmit(data as JObject, item?.Data?.DeepClone() as JObject);
+                return FormUtils.FormSubmit(
+                    data as JObject,
+                    item?.Data?.DeepClone() as JObject,
+                    context.PortalId,
+                    GetModuleId(context),
+                    allowedAttachmentFileIds);
             }
             return null;
         }

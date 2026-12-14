@@ -46,6 +46,17 @@ namespace Satrabel.OpenContent.Components
             return null;
         }
 
+        private HttpResponseMessage TryResolveReadCollection(OpenContentModuleConfig module, string entity, out string collection)
+        {
+            collection = null;
+            string error;
+            if (!OpenContentCollectionAccess.TryValidateContentCollection(module, entity, out collection, out error))
+                return Request.CreateResponse(HttpStatusCode.NotFound);
+            if (!OpenContentCollectionAccess.HasCollectionViewAccess(module, collection))
+                return Request.CreateResponse(HttpStatusCode.Unauthorized);
+            return null;
+        }
+
         [AllowAnonymous]
         public HttpResponseMessage GetAllItems(string apiKey, int tabId, int moduleId)
         {
@@ -59,14 +70,18 @@ namespace Satrabel.OpenContent.Components
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
 
-                var collection = "Items";
-
                 OpenContentSettings settings = viewModule.OpenContentSettings();
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
                 var viewFailure = EnsureAnonymousModuleView(module);
                 if (viewFailure != null)
                 {
                     return viewFailure;
+                }
+                string collection;
+                var collectionFailure = TryResolveReadCollection(module, App.Config.DefaultCollection, out collection);
+                if (collectionFailure != null)
+                {
+                    return collectionFailure;
                 }
                 JObject reqOptions = null;
 
@@ -134,8 +149,6 @@ namespace Satrabel.OpenContent.Components
                     return authFailure;
                 }
 
-                var collection = "Items";
-
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
 
@@ -143,6 +156,12 @@ namespace Satrabel.OpenContent.Components
                 if (viewFailure != null)
                 {
                     return viewFailure;
+                }
+                string collection;
+                var collectionFailure = TryResolveReadCollection(module, App.Config.DefaultCollection, out collection);
+                if (collectionFailure != null)
+                {
+                    return collectionFailure;
                 }
 
                 JObject reqOptions = null;
@@ -211,7 +230,20 @@ namespace Satrabel.OpenContent.Components
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
 
-                var collection = entity;
+                OpenContentSettings settings = viewModule.OpenContentSettings();
+                OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
+                var viewFailure = EnsureAnonymousModuleView(module);
+                if (viewFailure != null)
+                {
+                    return viewFailure;
+                }
+                string collection;
+                var collectionFailure = TryResolveReadCollection(module, entity, out collection);
+                if (collectionFailure != null)
+                {
+                    return collectionFailure;
+                }
+
                 RestSelect restSelect = new RestSelect()
                 {
                     PageIndex = pageIndex,
@@ -226,13 +258,6 @@ namespace Satrabel.OpenContent.Components
                     restSelect.Sort = JsonConvert.DeserializeObject<List<RestSort>>(sort);
                 }
 
-                OpenContentSettings settings = viewModule.OpenContentSettings();
-                OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
-                var viewFailure = EnsureAnonymousModuleView(module);
-                if (viewFailure != null)
-                {
-                    return viewFailure;
-                }
                 JObject reqOptions = null;
 
                 if (module.IsListMode())

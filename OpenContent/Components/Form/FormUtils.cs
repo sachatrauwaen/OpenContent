@@ -4,8 +4,10 @@ using DotNetNuke.Entities.Users;
 using DotNetNuke.Services.FileSystem;
 using DotNetNuke.Services.Mail;
 using Newtonsoft.Json.Linq;
+using Satrabel.OpenContent.Components.Dnn;
 using Satrabel.OpenContent.Components.Handlebars;
 using Satrabel.OpenContent.Components.Json;
+using Satrabel.OpenContent.Components.Logging;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -239,7 +241,7 @@ namespace Satrabel.OpenContent.Components.Form
             return schemaJson;
         }
 
-        public static JObject FormSubmit(JObject formInfo, JObject item = null)
+        public static JObject FormSubmit(JObject formInfo, JObject item = null, int portalId = -1, int moduleId = -1, ISet<int> allowedAttachmentFileIds = null)
         {
             if (formInfo["formSettings"] is JObject)
             {
@@ -247,7 +249,7 @@ namespace Satrabel.OpenContent.Components.Form
                 JsonUtils.SimplifyJson(settingsJson, DnnLanguageUtils.GetCurrentCultureCode());
                 var settings = settingsJson.ToObject<SettingsDTO>();                
                 var form = formInfo["form"] as JObject;
-                return FormSubmit(form, settings, item);
+                return FormSubmit(form, settings, item, portalId, moduleId, allowedAttachmentFileIds);
             }
             else
             {
@@ -256,7 +258,7 @@ namespace Satrabel.OpenContent.Components.Form
                 return res;
             }
         }
-        public static JObject FormSubmit(JObject form, SettingsDTO settings, JObject item = null)
+        public static JObject FormSubmit(JObject form, SettingsDTO settings, JObject item = null, int portalId = -1, int moduleId = -1, ISet<int> allowedAttachmentFileIds = null)
         {
             if (form != null)
             {
@@ -346,15 +348,7 @@ namespace Satrabel.OpenContent.Components.Form
                                     throw new Exception("Email Subject : " + ex.Message, ex);
                                 }
                             }
-                            var attachements = new List<Attachment>();
-                            if (form["Files"] is JArray)
-                            {
-                                foreach (var fileItem in form["Files"] as JArray)
-                                {
-                                    var file = FileManager.Instance.GetFile((int)fileItem["id"]);
-                                    attachements.Add(new Attachment(FileManager.Instance.GetFileContent(file), fileItem["name"].ToString()));
-                                }
-                            }
+                            var attachements = BuildFormAttachments(form, portalId, moduleId, allowedAttachmentFileIds);
                             string send = FormUtils.SendMail(from.ToString(), toEmails, reply?.ToString() ?? "", notification.CcEmails, notification.BccEmails, subject, body, attachements);
                             if (!string.IsNullOrEmpty(send))
                             {
@@ -431,6 +425,37 @@ namespace Satrabel.OpenContent.Components.Form
             {
                 notification.EmailSubject = hbs.Execute(notification.EmailSubject, data);
             }
+        }
+
+        private static List<Attachment> BuildFormAttachments(JObject form, int portalId, int moduleId, ISet<int> allowedAttachmentFileIds)
+        {
+            var attachments = new List<Attachment>();
+            if (!(form?["Files"] is JArray files) || portalId < 0 || moduleId <= 0)
+                return attachments;
+
+            foreach (var fileItem in files)
+            {
+                if (fileItem?["id"] == null || fileItem["id"].Type != JTokenType.Integer)
+                    continue;
+
+                var fileId = fileItem["id"].Value<int>();
+                if (allowedAttachmentFileIds != null && !allowedAttachmentFileIds.Contains(fileId))
+                {
+                    App.Services.Logger.Warn($"Skipped form attachment file id {fileId}: not uploaded in this request.");
+                    continue;
+                }
+
+                var file = FileManager.Instance.GetFile(fileId);
+                if (file == null || !OpenContentUploadPathUtils.IsFormSubmissionAttachment(file, portalId, moduleId))
+                {
+                    App.Services.Logger.Warn($"Skipped form attachment file id {fileId}: invalid portal or folder path.");
+                    continue;
+                }
+
+                attachments.Add(new Attachment(FileManager.Instance.GetFileContent(file), file.FileName));
+            }
+
+            return attachments;
         }
 
         public static string ToAbsoluteUrl(string relativeUrl)

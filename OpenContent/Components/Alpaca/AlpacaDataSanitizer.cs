@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Text.RegularExpressions;
 using DotNetNuke.Security;
 using Newtonsoft.Json.Linq;
 
@@ -7,6 +9,15 @@ namespace Satrabel.OpenContent.Components.Alpaca
     public static class AlpacaDataSanitizer
     {
         private const PortalSecurity.FilterFlag SanitizeFlags = PortalSecurity.FilterFlag.NoScripting;
+
+        private static readonly Regex SafePropertyNameRegex = new Regex(
+            "^[A-Za-z0-9_]{1,64}$",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        public static bool IsSafePropertyName(string name)
+        {
+            return !string.IsNullOrEmpty(name) && SafePropertyNameRegex.IsMatch(name);
+        }
 
         public static string SanitizeModuleTitle(string title)
         {
@@ -29,7 +40,7 @@ namespace Satrabel.OpenContent.Components.Alpaca
                 return data;
             }
 
-            foreach (var prop in data.Properties())
+            foreach (var prop in data.Properties().ToList())
             {
                 if (string.Equals(prop.Name, "ModuleTitle", StringComparison.OrdinalIgnoreCase))
                 {
@@ -38,15 +49,14 @@ namespace Satrabel.OpenContent.Components.Alpaca
                 }
 
                 var fieldSchema = schemaProps[prop.Name] as JObject;
-                if (fieldSchema != null)
+                if (fieldSchema == null || !IsSafePropertyName(prop.Name))
                 {
-                    var fieldOptions = optionsFields?[prop.Name] as JObject;
-                    prop.Value = SanitizeToken(prop.Value, fieldSchema, fieldOptions);
+                    prop.Remove();
+                    continue;
                 }
-                else
-                {
-                    DeepSanitizeStrings(prop.Value);
-                }
+
+                var fieldOptions = optionsFields?[prop.Name] as JObject;
+                prop.Value = SanitizeToken(prop.Value, fieldSchema, fieldOptions);
             }
 
             return data;
@@ -117,16 +127,17 @@ namespace Satrabel.OpenContent.Components.Alpaca
                     var nestedOptionsFields = fieldOptions?["fields"] as JObject;
                     if (nestedSchemaProps != null)
                     {
-                        foreach (var prop in obj.Properties())
+                        foreach (var prop in obj.Properties().ToList())
                         {
                             var nestedSchema = nestedSchemaProps[prop.Name] as JObject;
-                            if (nestedSchema != null)
+                            if (nestedSchema == null || !IsSafePropertyName(prop.Name))
                             {
-                                var nestedOptions = nestedOptionsFields?[prop.Name] as JObject;
-                                prop.Value = SanitizeToken(prop.Value, nestedSchema, nestedOptions);
+                                prop.Remove();
+                                continue;
                             }
-                            else
-                                DeepSanitizeStrings(prop.Value);
+
+                            var nestedOptions = nestedOptionsFields?[prop.Name] as JObject;
+                            prop.Value = SanitizeToken(prop.Value, nestedSchema, nestedOptions);
                         }
                     }
                     else

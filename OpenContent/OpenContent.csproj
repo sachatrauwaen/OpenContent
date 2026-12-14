@@ -221,10 +221,13 @@
     <Compile Include="Components\Datasource\IDataActions.cs" />
     <Compile Include="Components\Datasource\IDataIndex.cs" />
     <Compile Include="Components\Dnn\DnnPermissionsUtils.cs" />
+    <Compile Include="Components\Dnn\OpenContentCollectionAccess.cs" />
     <Compile Include="Components\Dnn\OpenContentUploadPathUtils.cs" />
+    <Compile Include="Components\Dnn\SafeRemoteImageDownload.cs" />
     <Compile Include="Components\FileIndexer\IFileIndexer.cs" />
     <Compile Include="Components\FileIndexer\TextFileIndexer.cs" />
     <Compile Include="Components\FormAPIController.cs" />
+    <Compile Include="Components\Form\FormSubmitGuard.cs" />
     <Compile Include="Components\Form\FormUtils.cs" />
     <Compile Include="Components\Form\GenSettingsDTO.cs" />
     <Compile Include="Components\Form\NotificationDTO.cs" />
@@ -232,6 +235,7 @@
     <Compile Include="Components\App\IAppConfig.cs" />
     <Compile Include="Components\Lucene\Config\FieldConfig.cs" />
     <Compile Include="Components\Lucene\Config\FieldConfigUtils.cs" />
+    <Compile Include="Components\Lucene\PaginationLimits.cs" />
     <Compile Include="Components\Lucene\SelectQueryDefinition.cs" />
     <Compile Include="Components\Lucene\Config\IIndexableItem.cs" />
     <Compile Include="Components\Lucene\Config\IndexExtentions.cs" />

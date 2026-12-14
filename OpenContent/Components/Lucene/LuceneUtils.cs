@@ -14,7 +14,7 @@ namespace Satrabel.OpenContent.Components.Lucene
         public static SearchResults Search(string indexScope, Select selectQuery)
         {
             var def = new SelectQueryDefinition();
-            def.Build(selectQuery);
+            def.Build(selectQuery, PaginationLimits.Client);
 
             var results = LuceneController.Instance.Search(indexScope, def.Filter, def.Query, def.Sort, def.PageSize, def.PageIndex);
             results.ResultDefinition = new ResultDefinition()

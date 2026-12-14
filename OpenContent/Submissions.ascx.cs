@@ -20,6 +20,7 @@ using System.Web.Helpers;
 using System.Web.UI.WebControls;
 using DotNetNuke.Services.Exceptions;
 using Satrabel.OpenContent.Components;
+using Satrabel.OpenContent.Components.Alpaca;
 using Satrabel.OpenContent.Components.Dnn;
 using Satrabel.OpenContent.Components.Json;
 using Satrabel.OpenContent.Components.Manifest;
@@ -28,7 +29,15 @@ namespace Satrabel.OpenContent
 {
     public partial class Submissions : DotNetNuke.Entities.Modules.PortalModuleBase
     {
-        private const string SubmissionsCollection = "Submissions";
+        private const string SubmissionsCollection = OpenContentCollectionAccess.SubmissionsCollectionName;
+
+        private static readonly HashSet<string> SubmissionMetadataColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "CreatedOnDate",
+            "Id",
+            "Title",
+            "Error"
+        };
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -66,8 +75,34 @@ namespace Satrabel.OpenContent
         private void DataBindGrid()
         {
             var dynData = GetDataAsListOfDynamics();
-            gvData.DataSource = ToDataTable(dynData);
+            var dt = ToDataTable(dynData);
+            EnsureGridColumns(dt);
+            gvData.DataSource = dt;
             gvData.DataBind();
+        }
+
+        private void EnsureGridColumns(DataTable dt)
+        {
+            while (gvData.Columns.Count > 1)
+                gvData.Columns.RemoveAt(1);
+
+            if (dt == null)
+                return;
+
+            foreach (DataColumn col in dt.Columns)
+            {
+                gvData.Columns.Add(new BoundField
+                {
+                    DataField = col.ColumnName,
+                    HeaderText = HttpUtility.HtmlEncode(col.ColumnName),
+                    HtmlEncode = true
+                });
+            }
+        }
+
+        private static bool IsSafeSubmissionColumnName(string key)
+        {
+            return SubmissionMetadataColumns.Contains(key) || AlpacaDataSanitizer.IsSafePropertyName(key);
         }
 
         protected void ExcelDownload_Click(object sender, EventArgs e)
@@ -150,10 +185,10 @@ namespace Satrabel.OpenContent
             {
                 foreach (var key in ((IDictionary<string, object>)d).Keys)
                 {
-                    if (!dt.Columns.Contains(key))
-                    {
-                        dt.Columns.Add(key);
-                    }
+                    if (!IsSafeSubmissionColumnName(key) || dt.Columns.Contains(key))
+                        continue;
+
+                    dt.Columns.Add(key);
                 }
             }
             string[] columnNames = dt.Columns.Cast<DataColumn>()

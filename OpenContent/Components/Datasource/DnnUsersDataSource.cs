@@ -19,6 +19,9 @@ using Satrabel.OpenContent.Components.Lucene;
 using Satrabel.OpenContent.Components.Lucene.Config;
 using Satrabel.OpenContent.Components.Form;
 using DotNetNuke.Services.FileSystem;
+using DotNetNuke.Security;
+using DotNetNuke.Security.Permissions;
+using Satrabel.OpenContent.Components.Json;
 
 namespace Satrabel.OpenContent.Components.Datasource
 {
@@ -31,11 +34,12 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override IDataItem Get(DataSourceContext context, string id)
         {
-            //return GetAll(context, null).Items.SingleOrDefault(i => i.Id == id);
+            EnsureModuleEditPermission(context);
             var user = UserController.GetUserById(context.PortalId, int.Parse(id));
-            if (user.IsInRole("Administrators"))
+            var portalSettings = GetPortalSettings(context.PortalId);
+            if (IsPortalAdministrator(user, portalSettings))
             {
-                throw new Exception("Not autorized to get Administrator users");
+                throw new NotAuthorizedException(401, "Not authorized to get Administrator users");
             }
             return ToData(user);
         }
@@ -122,7 +126,9 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override IDataItems GetAll(DataSourceContext context, Select selectQuery)
         {
+            EnsureModuleEditPermission(context);
             ReIndexIfNeeded(context.ModuleId, context.TabId, context.PortalId);
+            var portalSettings = GetPortalSettings(context.PortalId);
             if (context.Index && selectQuery != null)
             {
                 SearchResults docs = LuceneUtils.Search(INDEX_SCOPE, selectQuery);
@@ -198,8 +204,8 @@ namespace Satrabel.OpenContent.Components.Datasource
                 {
                     users = UserController.GetUsers(context.PortalId, pageIndex, pageSize, ref total, true, false).Cast<UserInfo>();
                 }
-                int excluded = users.Count(u => u.IsInRole("Administrators"));
-                users = users.Where(u => !u.IsInRole("Administrators"));
+                int excluded = users.Count(u => IsPortalAdministrator(u, portalSettings));
+                users = users.Where(u => !IsPortalAdministrator(u, portalSettings));
 
                 var dataList = new List<IDataItem>();
                 foreach (var user in users)
@@ -223,6 +229,7 @@ namespace Satrabel.OpenContent.Components.Datasource
         }
         public override void Add(DataSourceContext context, Newtonsoft.Json.Linq.JToken data)
         {
+            EnsureModuleEditPermission(context);
             var schema = GetAlpaca(context, true, false, false)["schema"] as JObject;
             var user = new UserInfo
             {
@@ -301,8 +308,14 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override void Update(DataSourceContext context, IDataItem item, Newtonsoft.Json.Linq.JToken data)
         {
+            EnsureModuleEditPermission(context);
             var schema = GetAlpaca(context, true, false, false)["schema"] as JObject;
             var user = (UserInfo)item.Item;
+            var portalSettings = GetPortalSettings(context.PortalId);
+            if (IsPortalAdministrator(user, portalSettings))
+            {
+                throw new NotAuthorizedException(401, "Not authorized to update Administrator users");
+            }
             FillUser(data, schema, user);
             UserController.UpdateUser(context.PortalId, user);
             if (HasProperty(schema, "", "Approved"))
@@ -368,7 +381,13 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override void Delete(DataSourceContext context, IDataItem item)
         {
+            EnsureModuleEditPermission(context);
             var user = (UserInfo)item.Item;
+            var portalSettings = GetPortalSettings(context.PortalId);
+            if (IsPortalAdministrator(user, portalSettings))
+            {
+                throw new NotAuthorizedException(401, "Not authorized to delete Administrator users");
+            }
             UserController.DeleteUser(ref user, true, false);
             Notify(context, item.Data, "delete");
         }
@@ -392,6 +411,7 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override JToken Action(DataSourceContext context, string action, IDataItem item, JToken data)
         {
+            EnsureModuleEditPermission(context);
             if (action == "unlock")
             {
                 var user = (UserInfo)item.Item;
@@ -402,8 +422,9 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public IEnumerable<IIndexableItem> GetIndexableData(DataSourceContext context)
         {
+            var portalSettings = GetPortalSettings(context.PortalId);
             return UserController.GetUsers(true, false, context.PortalId).Cast<UserInfo>().
-                     Where(u => !u.IsInRole("Administrators")).Select(u => new IndexableItemUser()
+                     Where(u => !IsPortalAdministrator(u, portalSettings)).Select(u => new IndexableItemUser()
                      {
                          Data = ToData(u).Data,
                          User = u
@@ -433,34 +454,80 @@ namespace Satrabel.OpenContent.Components.Datasource
             {
                 List<string> rolesInSchema = new List<string>();
                 var rolesSchema = Property(schema, "", "Roles");
-                var rolesEnum = rolesSchema["enum"] as JArray;
+                var rolesEnum = rolesSchema?["enum"] as JArray;
                 if (rolesEnum != null)
                 {
                     rolesInSchema = rolesEnum.Select(r => r.Value<string>()).ToList();
                 }
 
+                var portalSettings = GetPortalSettings(context.PortalId);
                 List<string> rolesToRemove = new List<string>(user.Roles); //@todo : enkel deze van het schema
                 var roles = data["Roles"] as JArray;
-                foreach (var role in roles)
+                if (roles != null)
                 {
-                    string roleName = role.ToString();
-                    rolesToRemove.Remove(roleName);
-                    if (!user.Roles.Contains(roleName) && roleName != PortalSettings.Current.AdministratorRoleName)
+                    foreach (var role in roles)
                     {
+                        string roleName = role.ToString();
+                        rolesToRemove.Remove(roleName);
+                        if (!rolesInSchema.Contains(roleName))
+                            continue;
+                        if (user.Roles.Contains(roleName))
+                            continue;
                         var roleInfo = RoleController.Instance.GetRoleByName(context.PortalId, roleName);
-                        RoleController.AddUserRole(user, roleInfo, PortalSettings.Current, RoleStatus.Approved, Null.NullDate, Null.NullDate, false, false);
+                        if (!CanAssignRole(roleInfo, portalSettings))
+                            continue;
+                        RoleController.AddUserRole(user, roleInfo, portalSettings, RoleStatus.Approved, Null.NullDate, Null.NullDate, false, false);
                     }
                 }
                 foreach (var roleName in rolesToRemove)
                 {
-                    if (roleName != REGISTERED_USERS && 
-                        (!rolesInSchema.Any() || rolesInSchema.Contains(roleName)) 
+                    if (roleName != REGISTERED_USERS &&
+                        (!rolesInSchema.Any() || rolesInSchema.Contains(roleName))
                        )
                     {
                         var roleInfo = RoleController.Instance.GetRoleByName(context.PortalId, roleName);
-                        RoleController.DeleteUserRole(user, roleInfo, PortalSettings.Current, false);
+                        if (!CanAssignRole(roleInfo, portalSettings))
+                            continue;
+                        RoleController.DeleteUserRole(user, roleInfo, portalSettings, false);
                     }
                 }
+            }
+        }
+
+        private static bool CanAssignRole(RoleInfo roleInfo, PortalSettings portalSettings)
+        {
+            if (roleInfo == null || portalSettings == null)
+                return false;
+            if (roleInfo.RoleID == portalSettings.AdministratorRoleId)
+                return false;
+            if (roleInfo.IsSystemRole)
+                return false;
+            return true;
+        }
+
+        private static PortalSettings GetPortalSettings(int portalId)
+        {
+            if (PortalSettings.Current != null && PortalSettings.Current.PortalId == portalId)
+                return PortalSettings.Current;
+            return new PortalSettings(portalId);
+        }
+
+        private static bool IsPortalAdministrator(UserInfo user, PortalSettings portalSettings)
+        {
+            if (user == null || portalSettings == null)
+                return false;
+            if (user.IsSuperUser)
+                return true;
+            return RoleController.Instance.GetUserRole(portalSettings.PortalId, user.UserID, portalSettings.AdministratorRoleId) != null;
+        }
+
+        private static void EnsureModuleEditPermission(DataSourceContext context)
+        {
+            var moduleInfo = ModuleController.Instance.GetModule(context.ModuleId, context.TabId, false);
+            if (moduleInfo == null
+                || !ModulePermissionController.HasModuleAccess(SecurityAccessLevel.Edit, "CONTENT", moduleInfo))
+            {
+                throw new NotAuthorizedException(401, "Not authorized.");
             }
         }
 
@@ -609,7 +676,7 @@ namespace Satrabel.OpenContent.Components.Datasource
                 notifData["form"]["action"] = action;
                 notifData["formSettings"] = new JObject();
                 notifData["formSettings"] = context.Options;
-                FormUtils.FormSubmit(notifData);
+                FormUtils.FormSubmit(notifData, null, context.PortalId, context.ModuleId);
             }
         }
 
