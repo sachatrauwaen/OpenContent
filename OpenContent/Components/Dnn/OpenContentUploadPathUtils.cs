@@ -93,7 +93,7 @@ namespace Satrabel.OpenContent.Components.Dnn
                 return false;
 
             var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
-            if (!IsAllowedUploadPath(path, module.DataModule.ModuleId, allowUserFolderPaths: true, allowedUserPaths))
+            if (!IsAllowedUploadPath(path, module.DataModule.ModuleId, true, allowedUserPaths))
                 return false;
 
             folder = folderManager.GetFolder(portalSettings.PortalId, path.TrimEnd('/'));
@@ -257,7 +257,7 @@ namespace Satrabel.OpenContent.Components.Dnn
             folder = ApplyFolderTokens(folder, module, portalSettings, folderManager, itemId);
 
             var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
-            if (!IsAllowedUploadPath(folder, moduleId, allowUserFolderPaths: true, allowedUserPaths))
+            if (!IsAllowedUploadPath(folder, moduleId, true, allowedUserPaths))
                 return AppendItemKey(defaultFolder, safeItemKey);
 
             return AppendItemKey(folder, safeItemKey);
@@ -415,7 +415,7 @@ namespace Satrabel.OpenContent.Components.Dnn
                 return false;
 
             var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
-            if (!IsAllowedUploadPath(path, moduleId, allowUserFolderPaths: true, allowedUserPaths))
+            if (!IsAllowedUploadPath(path, moduleId, true, allowedUserPaths))
                 return false;
 
             var folderInfo = folder as FolderInfo;
