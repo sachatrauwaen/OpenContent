@@ -50,32 +50,33 @@ namespace Satrabel.OpenContent.Components
         public string ExportModule(int moduleId)
         {
             string xml = "";
-            OpenContentController ctrl = new OpenContentController(PortalSettings.Current.PortalId);
-
             var tabModules = ModuleController.Instance.GetTabModulesByModule(moduleId);
-
-            Hashtable moduleSettings = tabModules.Any() ? tabModules.First().ModuleSettings : new Hashtable();
-
-            var items = ctrl.GetContents(moduleId);
-            xml += "<opencontent>";
-            foreach (var item in items)
+            if (tabModules.Any())
             {
-                xml += "<item>";
-                xml += "<json>" + XmlUtils.XMLEncode(item.Json) + "</json>";
-                xml += "<collection>" + XmlUtils.XMLEncode(item.Collection) + "</collection>";
-                xml += "<key>" + XmlUtils.XMLEncode(item.Id) + "</key>";
-                xml += "</item>";
-            }
+                var mod = tabModules.First();
+                OpenContentController ctrl = new OpenContentController(mod.PortalID);
+                var items = ctrl.GetContents(moduleId);
+                xml += "<opencontent>";
+                foreach (var item in items)
+                {
+                    xml += "<item>";
+                    xml += "<json>" + XmlUtils.XMLEncode(item.Json) + "</json>";
+                    xml += "<collection>" + XmlUtils.XMLEncode(item.Collection) + "</collection>";
+                    xml += "<key>" + XmlUtils.XMLEncode(item.Id) + "</key>";
+                    xml += "</item>";
+                }
 
-            foreach (DictionaryEntry moduleSetting in moduleSettings)
-            {
-                xml += "<moduleSetting>";
-                xml += "<settingName>" + XmlUtils.XMLEncode(moduleSetting.Key.ToString()) + "</settingName>";
-                xml += "<settingValue>" + XmlUtils.XMLEncode(moduleSetting.Value.ToString()) + "</settingValue>";
-                xml += "</moduleSetting>";
-            }
+                Hashtable moduleSettings = tabModules.First().ModuleSettings;
+                foreach (DictionaryEntry moduleSetting in moduleSettings)
+                {
+                    xml += "<moduleSetting>";
+                    xml += "<settingName>" + XmlUtils.XMLEncode(moduleSetting.Key.ToString()) + "</settingName>";
+                    xml += "<settingValue>" + XmlUtils.XMLEncode(moduleSetting.Value.ToString()) + "</settingValue>";
+                    xml += "</moduleSetting>";
+                }
 
-            xml += "</opencontent>";
+                xml += "</opencontent>";
+            }
             return xml;
         }
         public void ImportModule(int moduleId, string content, string version, int userId)
