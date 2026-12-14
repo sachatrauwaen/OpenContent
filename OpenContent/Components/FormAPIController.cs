@@ -97,7 +97,8 @@ namespace Satrabel.OpenContent.Components
 
             JObject formDef;
             JObject formSettingsJson;
-            if (!FormSubmitGuard.TryGetFormContext(ActiveModule, out formDef, out formSettingsJson, out var contextError))
+            string contextError;
+            if (!FormSubmitGuard.TryGetFormContext(ActiveModule, out formDef, out formSettingsJson, out contextError))
                 return ErrorsResponse(contextError);
 
             if (!FormSubmitGuard.TryAcquireRateLimit(PortalSettings.PortalId, ActiveModule.ModuleID, context.Request.UserHostAddress))

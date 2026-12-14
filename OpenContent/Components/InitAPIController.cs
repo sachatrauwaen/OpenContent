@@ -302,7 +302,8 @@ namespace Satrabel.OpenContent.Components
             else // other module
             {
                 var dsModule = (new ModuleController()).GetTabModule(input.tabModuleId);
-                if (!DnnPermissionsUtils.TryValidateDataModuleBinding(ActiveModule, dsModule, UserInfo, out var bindError))
+                string bindError;
+                if (!DnnPermissionsUtils.TryValidateDataModuleBinding(ActiveModule, dsModule, UserInfo, out bindError))
                 {
                     return new ModuleStateDto()
                     {
@@ -332,8 +333,9 @@ namespace Satrabel.OpenContent.Components
                                 Error = "Invalid template name."
                             };
                         }
+                        string oldFolder;
                         if (!OpenContentUtils.TryResolveCopySourceTemplateFolder(
-                                PortalSettings, ActiveModule.ModuleID, input.template, App.Config.Opencontent, out string oldFolder))
+                                PortalSettings, ActiveModule.ModuleID, input.template, App.Config.Opencontent, out oldFolder))
                         {
                             return new ModuleStateDto()
                             {

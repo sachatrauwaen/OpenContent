@@ -247,9 +247,11 @@ namespace Satrabel.OpenContent.Components.Datasource
         private static HashSet<string> GetEditableSettingNames(JObject schema)
         {
             var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (!(schema?["properties"]?["SettingName"] is JObject settingNameProp))
+            var settingNameProp = schema?["properties"]?["SettingName"] as JObject;
+            if (settingNameProp == null)
                 return result;
-            if (!(settingNameProp["enum"] is JArray enumArr))
+            var enumArr = settingNameProp["enum"] as JArray;
+            if (enumArr == null)
                 return result;
             foreach (var token in enumArr)
             {

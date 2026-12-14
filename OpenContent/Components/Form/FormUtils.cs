@@ -430,7 +430,8 @@ namespace Satrabel.OpenContent.Components.Form
         private static List<Attachment> BuildFormAttachments(JObject form, int portalId, int moduleId, ISet<int> allowedAttachmentFileIds)
         {
             var attachments = new List<Attachment>();
-            if (!(form?["Files"] is JArray files) || portalId < 0 || moduleId <= 0)
+            var files = form?["Files"] as JArray;
+            if (files == null || portalId < 0 || moduleId <= 0)
                 return attachments;
 
             foreach (var fileItem in files)
