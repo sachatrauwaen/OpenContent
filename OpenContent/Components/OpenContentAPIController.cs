@@ -556,8 +556,13 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var res = new List<LookupResultDTO>();
-            var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            string collection;
+            string collectionError;
+            if (!OpenContentCollectionAccess.TryValidateContentCollection(module, req.collection, out collection, out collectionError))
+            {
+                return Request.CreateResponse(HttpStatusCode.NotFound);
+            }
+            if (!OpenContentCollectionAccess.HasCollectionEditAccess(module, collection, -1))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
@@ -566,7 +571,7 @@ namespace Satrabel.OpenContent.Components
             {
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-                dsContext.Collection = req.collection;
+                dsContext.Collection = collection;
 
                 if (module.IsListMode())
                 {
@@ -901,6 +906,10 @@ namespace Satrabel.OpenContent.Components
 
                 //todo: can't we do some of these checks at the beginning of this method to fail faster?
                 if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+                if (string.Equals(req.action, "FormSubmit", StringComparison.OrdinalIgnoreCase))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }

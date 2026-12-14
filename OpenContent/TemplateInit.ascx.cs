@@ -14,6 +14,7 @@ using Satrabel.OpenContent.Components.Rss;
 using Satrabel.OpenContent.Components.Logging;
 using DotNetNuke.Services.Localization;
 using DotNetNuke.Entities.Portals;
+using Satrabel.OpenContent.Components.Dnn;
 
 namespace Satrabel.OpenContent
 {
@@ -173,6 +174,9 @@ namespace Satrabel.OpenContent
                 else if (rblDataSource.SelectedIndex == 1) // other module
                 {
                     var dsModule = (new ModuleController()).GetTabModule(int.Parse(ddlDataSource.SelectedValue));
+                    var viewModule = DnnUtils.GetDnnModule(ModuleContext.TabId, ModuleContext.ModuleId);
+                    if (!DnnPermissionsUtils.TryValidateDataModuleBinding(viewModule, dsModule, ModuleContext.PortalSettings.UserInfo, out var bindError))
+                        throw new InvalidOperationException(bindError);
                     mc.DeleteModuleSetting(ModuleContext.ModuleId, "portalid");
                     mc.UpdateModuleSetting(ModuleContext.ModuleId, "tabid", dsModule.TabID.ToString());
                     mc.UpdateModuleSetting(ModuleContext.ModuleId, "moduleid", dsModule.ModuleID.ToString());
@@ -180,7 +184,9 @@ namespace Satrabel.OpenContent
                 else // other portal
                 {
                     var dsModule = (new ModuleController()).GetTabModule(int.Parse(ddlDataSource.SelectedValue));
-                    var dsPortal = int.Parse(ddlPortals.SelectedValue);
+                    var viewModule = DnnUtils.GetDnnModule(ModuleContext.TabId, ModuleContext.ModuleId);
+                    if (!DnnPermissionsUtils.TryValidateDataModuleBinding(viewModule, dsModule, ModuleContext.PortalSettings.UserInfo, out var bindError))
+                        throw new InvalidOperationException(bindError);
                     mc.UpdateModuleSetting(ModuleContext.ModuleId, "portalid", dsModule.PortalID.ToString());
                     mc.UpdateModuleSetting(ModuleContext.ModuleId, "tabid", dsModule.TabID.ToString());
                     mc.UpdateModuleSetting(ModuleContext.ModuleId, "moduleid", dsModule.ModuleID.ToString());
@@ -195,8 +201,11 @@ namespace Satrabel.OpenContent
 
                     if (rblFrom.SelectedIndex == 0) // site
                     {
-                        string oldFolder = Server.MapPath(ddlTemplate.SelectedValue);
-                        string template = OpenContentUtils.CopyTemplate(ModuleContext.PortalId, oldFolder, tbTemplateName.Text);
+                        if (!OpenContentUtils.TryResolveCopySourceTemplateFolder(
+                                ModuleContext.PortalSettings, ModuleContext.ModuleId, ddlTemplate.SelectedValue, App.Config.Opencontent, out string oldFolder))
+                            throw new InvalidOperationException("Invalid template.");
+                        string template = OpenContentUtils.CopyTemplate(
+                            ModuleContext.PortalSettings, ModuleContext.ModuleId, oldFolder, tbTemplateName.Text, App.Config.Opencontent);
                         mc.UpdateModuleSetting(ModuleContext.ModuleId, "template", template);
                         ModuleContext.Settings["template"] = template;
                     }

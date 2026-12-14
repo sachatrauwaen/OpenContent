@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Text.RegularExpressions;
 using System.Web.Hosting;
 using System.Web.UI.WebControls;
 using Satrabel.OpenContent.Components.Alpaca;
@@ -25,6 +26,131 @@ namespace Satrabel.OpenContent.Components
 {
     public static class OpenContentUtils
     {
+        private static readonly Regex NewTemplateNameRegex = new Regex("^[A-Za-z0-9_\\-]{1,64}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        public static bool IsValidNewTemplateName(string name)
+        {
+            return !string.IsNullOrEmpty(name) && NewTemplateNameRegex.IsMatch(name);
+        }
+
+        public static bool TryResolveCopySourceTemplateFolder(
+            PortalSettings portalSettings,
+            int moduleId,
+            string templateKey,
+            string moduleSubDir,
+            out string physicalFolder)
+        {
+            physicalFolder = null;
+            if (string.IsNullOrWhiteSpace(templateKey))
+                return false;
+
+            foreach (var item in GetTemplates(portalSettings, moduleId, (TemplateManifest)null, moduleSubDir))
+            {
+                if (!string.Equals(item.Value, templateKey, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var folderUri = new FolderUri(templateKey);
+                physicalFolder = folderUri.PhysicalFullDirectory;
+                return !string.IsNullOrEmpty(physicalFolder) && Directory.Exists(physicalFolder);
+            }
+
+            return false;
+        }
+
+        private static IEnumerable<string> GetAllowedTemplateSourceRoots(PortalSettings portalSettings, string moduleSubDir)
+        {
+            yield return HostingEnvironment.MapPath("~/" + GetSiteTemplateFolder(portalSettings, moduleSubDir).TrimStart('~', '/'));
+            yield return HostingEnvironment.MapPath("~/" + GetSkinTemplateFolder(portalSettings, moduleSubDir).TrimStart('~', '/'));
+            yield return HostingEnvironment.MapPath("~/" + GetHostTemplateFolder(portalSettings, moduleSubDir).TrimStart('~', '/'));
+        }
+
+        private static string GetPortalTemplatesPhysicalRoot(PortalSettings portalSettings, string moduleSubDir)
+        {
+            var virtualRoot = portalSettings.HomeDirectory.TrimEnd('/') + "/" + moduleSubDir.Trim('/') + "/Templates/";
+            return HostingEnvironment.MapPath("~/" + virtualRoot.TrimStart('~', '/'));
+        }
+
+        private static string ToDirectoryBasePrefix(string directoryPath)
+        {
+            return Path.GetFullPath(directoryPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar);
+        }
+
+        private static bool IsDirectChildOfRoot(string candidateFullPath, string rootPath)
+        {
+            if (string.IsNullOrEmpty(candidateFullPath) || string.IsNullOrEmpty(rootPath))
+                return false;
+
+            string rootBase;
+            string candidateFull;
+            try
+            {
+                rootBase = ToDirectoryBasePrefix(rootPath);
+                candidateFull = Path.GetFullPath(candidateFullPath);
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (!candidateFull.StartsWith(rootBase, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var relative = candidateFull.Substring(rootBase.Length).Trim(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.IsNullOrEmpty(relative))
+                return false;
+
+            return relative.IndexOf(Path.DirectorySeparatorChar) < 0
+                && relative.IndexOf(Path.AltDirectorySeparatorChar) < 0;
+        }
+
+        private static bool IsAllowedCopySourceFolder(string fromFolder, PortalSettings portalSettings, string moduleSubDir)
+        {
+            string sourceFull;
+            try
+            {
+                sourceFull = Path.GetFullPath(fromFolder);
+            }
+            catch
+            {
+                return false;
+            }
+
+            if (!Directory.Exists(sourceFull))
+                return false;
+
+            foreach (var root in GetAllowedTemplateSourceRoots(portalSettings, moduleSubDir))
+            {
+                if (string.IsNullOrEmpty(root))
+                    continue;
+                if (IsDirectChildOfRoot(sourceFull, root))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsUnderPortalTemplatesRoot(string targetFolder, PortalSettings portalSettings, string moduleSubDir)
+        {
+            var templatesRoot = GetPortalTemplatesPhysicalRoot(portalSettings, moduleSubDir);
+            if (string.IsNullOrEmpty(templatesRoot))
+                return false;
+
+            string targetFull;
+            string rootBase;
+            try
+            {
+                targetFull = Path.GetFullPath(targetFolder);
+                rootBase = ToDirectoryBasePrefix(templatesRoot);
+            }
+            catch
+            {
+                return false;
+            }
+
+            return targetFull.StartsWith(rootBase, StringComparison.OrdinalIgnoreCase);
+        }
+
         public static void HydrateDefaultFields(this OpenContentInfo content, FieldConfig indexConfig, bool usePublishTime = false)
         {
             if (indexConfig.HasField(App.Config.FieldNamePublishStartDate)
@@ -490,19 +616,33 @@ namespace Satrabel.OpenContent.Components
             return lst;
         }
 
-        public static string CopyTemplate(int portalId, string fromFolder, string newTemplateName)
+        public static string CopyTemplate(
+            PortalSettings portalSettings,
+            int moduleId,
+            string fromFolder,
+            string newTemplateName,
+            string moduleSubDir)
         {
-            string folderName = "OpenContent/Templates/" + newTemplateName;
+            if (!IsValidNewTemplateName(newTemplateName))
+                throw new ArgumentException("Invalid template name.");
+
+            if (!IsAllowedCopySourceFolder(fromFolder, portalSettings, moduleSubDir))
+                throw new ArgumentException("Invalid template source folder.");
+
+            string folderName = moduleSubDir.Trim('/') + "/Templates/" + newTemplateName;
+            int portalId = portalSettings.PortalId;
             var folder = FolderManager.Instance.GetFolder(portalId, folderName);
             if (folder != null)
             {
                 throw new Exception("Template already exist " + folder.FolderPath);
             }
             folder = FolderManager.Instance.AddFolder(portalId, folderName);
+            if (!IsUnderPortalTemplatesRoot(folder.PhysicalPath, portalSettings, moduleSubDir))
+                throw new ArgumentException("Invalid template destination folder.");
+
             foreach (var item in Directory.GetFiles(fromFolder))
             {
                 File.Copy(item, folder.PhysicalPath + Path.GetFileName(item));
-
             }
             return GetDefaultTemplate(folder.PhysicalPath);
         }

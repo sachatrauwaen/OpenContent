@@ -28,6 +28,7 @@ using Satrabel.OpenContent.Components.TemplateHelpers;
 using System.Text.RegularExpressions;
 using Satrabel.OpenContent.Components.Dnn;
 using DotNetNuke.Entities.Users;
+using DotNetNuke.Entities.Host;
 using Satrabel.OpenContent.Components.Manifest;
 
 #endregion
@@ -173,9 +174,6 @@ namespace Satrabel.OpenContent.Components
             try
             {
                 var folderManager = FolderManager.Instance;
-                int itemUserId = 0;
-                if (!string.IsNullOrEmpty(itemId))
-                    int.TryParse(itemId, out itemUserId);
 
                 string imageFolder = OpenContentUploadPathUtils.ResolveBrowseFolder(
                     module,
@@ -184,14 +182,15 @@ namespace Satrabel.OpenContent.Components
                     folder,
                     secure,
                     itemKey,
-                    itemUserId);
+                    itemId);
 
                 IFolderInfo dnnFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
-                        PortalSettings.PortalId,
-                        module.DataModule.ModuleId,
+                        module,
+                        PortalSettings,
                         imageFolder,
+                        itemId,
                         out dnnFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new string[0]);
@@ -244,9 +243,10 @@ namespace Satrabel.OpenContent.Components
                 IFolderInfo portalFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
-                        PortalSettings.PortalId,
-                        module.DataModule.ModuleId,
+                        module,
+                        PortalSettings,
                         d,
+                        null,
                         out portalFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new object[0]);
@@ -287,9 +287,6 @@ namespace Satrabel.OpenContent.Components
             try
             {
                 var folderManager = FolderManager.Instance;
-                int itemUserId = 0;
-                if (!string.IsNullOrEmpty(itemId))
-                    int.TryParse(itemId, out itemUserId);
 
                 string filesFolder = OpenContentUploadPathUtils.ResolveBrowseFolder(
                     module,
@@ -298,15 +295,16 @@ namespace Satrabel.OpenContent.Components
                     folder,
                     secure,
                     itemKey,
-                    itemUserId);
+                    itemId);
 
                 var fileManager = FileManager.Instance;
                 IFolderInfo portalFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
-                        PortalSettings.PortalId,
-                        module.DataModule.ModuleId,
+                        module,
+                        PortalSettings,
                         filesFolder,
+                        itemId,
                         out portalFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new string[0]);
@@ -356,9 +354,10 @@ namespace Satrabel.OpenContent.Components
                 IFolderInfo portalFolder;
                 if (!OpenContentUploadPathUtils.TryGetExistingAllowedFolder(
                         folderManager,
-                        PortalSettings.PortalId,
-                        module.DataModule.ModuleId,
+                        module,
+                        PortalSettings,
                         d,
+                        null,
                         out portalFolder))
                 {
                     return Request.CreateResponse(HttpStatusCode.OK, new
@@ -876,9 +875,9 @@ namespace Satrabel.OpenContent.Components
                     req.uploadfolder,
                     false,
                     null,
-                    0,
+                    null,
                     UploadFolderKind.ModuleFiles);
-                if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, module.DataModule.ModuleId, allowUserFolderPaths: true))
+                if (!OpenContentUploadPathUtils.IsAllowedUploadPath(module, PortalSettings, folderManager, uploadfolder, true, null))
                 {
                     return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid upload folder.");
                 }
@@ -888,38 +887,67 @@ namespace Satrabel.OpenContent.Components
                 {
                     userFolder = folderManager.AddFolder(PortalSettings.PortalId, uploadfolder);
                 }
-                string fileName = FileUploadController.CleanUpFileName(Path.GetFileName(req.url));
-                if (file == null && (req.url.StartsWith("http://") || req.url.StartsWith("https://")))
+                var urlPath = GetUrlPathWithoutQuery(req.url);
+                string fileName = FileUploadController.CleanUpFileName(Path.GetFileName(urlPath));
+                if (file == null && req.url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!SafeRemoteImageDownload.TryDownload(
+                            req.url,
+                            Logger,
+                            out byte[] imageBytes,
+                            out string suggestedExtension,
+                            out string downloadError))
+                    {
+                        return CreateDownloadFileError(downloadError ?? SafeRemoteImageDownload.DownloadFailedMessage);
+                    }
+
+                    string baseFileName = Path.GetFileNameWithoutExtension(urlPath);
+                    if (string.IsNullOrEmpty(baseFileName))
+                    {
+                        baseFileName = "image";
+                    }
+
+                    string extension = Path.GetExtension(urlPath);
+                    if (string.IsNullOrEmpty(extension))
+                    {
+                        extension = suggestedExtension;
+                    }
+
+                    fileName = FileUploadController.CleanUpFileName(baseFileName + extension);
+                    if (!IsAllowedDownloadFileName(fileName))
+                    {
+                        fileName = FileUploadController.CleanUpFileName(baseFileName + suggestedExtension);
+                        if (!IsAllowedDownloadFileName(fileName))
+                        {
+                            return CreateDownloadFileError(SafeRemoteImageDownload.DownloadFailedMessage);
+                        }
+                    }
+
                     int suffix = 0;
-                    string baseFileName = Path.GetFileNameWithoutExtension(req.url);
-                    string extension = Path.GetExtension(req.url);
                     var fileInfo = fileManager.GetFile(userFolder, fileName);
                     while (fileInfo != null)
                     {
                         suffix++;
-                        fileName = baseFileName + "-" + suffix + extension;
+                        var stampedName = Path.GetFileNameWithoutExtension(fileName) + "-" + suffix + Path.GetExtension(fileName);
+                        fileName = FileUploadController.CleanUpFileName(stampedName);
                         fileInfo = fileManager.GetFile(userFolder, fileName);
                     }
-                    using (WebClient myWebClient = new WebClient())
-                    {
-                        try
-                        {
-                            var stream = new MemoryStream(myWebClient.DownloadData(req.url));
-                            file = fileManager.AddFile(userFolder, fileName, stream, true);
-                        }
-                        catch (Exception ex)
-                        {
-                            return Request.CreateResponse(HttpStatusCode.OK, new
-                            {
-                                url = "",
-                                id = -1,
-                                error = ex.Message
-                            });
-                        }
 
+                    using (var stream = new MemoryStream(imageBytes))
+                    {
+                        file = fileManager.AddFile(userFolder, fileName, stream, true);
                     }
                 }
+                else if (file == null && req.url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                {
+                    return CreateDownloadFileError(SafeRemoteImageDownload.UrlNotAllowedMessage);
+                }
+
+                if (file == null)
+                {
+                    return CreateDownloadFileError(SafeRemoteImageDownload.DownloadFailedMessage);
+                }
+
                 return Request.CreateResponse(HttpStatusCode.OK, new
                 {
                     url = file.ToUrl(),
@@ -930,8 +958,49 @@ namespace Satrabel.OpenContent.Components
             catch (Exception exc)
             {
                 Logger.Error(exc);
-                return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
+                return CreateDownloadFileError(SafeRemoteImageDownload.DownloadFailedMessage);
             }
+        }
+
+        private HttpResponseMessage CreateDownloadFileError(string message)
+        {
+            return Request.CreateResponse(HttpStatusCode.OK, new
+            {
+                url = "",
+                id = -1,
+                error = message
+            });
+        }
+
+        private static string GetUrlPathWithoutQuery(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return url;
+            }
+
+            var path = url;
+            var queryIdx = path.IndexOf('?');
+            if (queryIdx >= 0)
+            {
+                path = path.Substring(0, queryIdx);
+            }
+
+            var fragmentIdx = path.IndexOf('#');
+            if (fragmentIdx >= 0)
+            {
+                path = path.Substring(0, fragmentIdx);
+            }
+
+            return path;
+        }
+
+        private static bool IsAllowedDownloadFileName(string fileName)
+        {
+            var extension = Path.GetExtension(fileName);
+            return !string.IsNullOrEmpty(extension)
+                   && Host.AllowedExtensionWhitelist.IsAllowedExtension(extension)
+                   && !Regex.IsMatch(fileName, @"\..+;");
         }
 
         [ValidateAntiForgeryToken]

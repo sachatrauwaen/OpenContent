@@ -7,12 +7,48 @@ using DotNetNuke.Entities.Portals;
 using DotNetNuke.Entities.Tabs;
 using DotNetNuke.Security;
 using DotNetNuke.Security.Permissions;
+using DotNetNuke.Entities.Users;
 using DotNetNuke.Services.Personalization;
 
 namespace Satrabel.OpenContent.Components.Dnn
 {
     public static class DnnPermissionsUtils
     {
+        public static bool TryValidateDataModuleBinding(ModuleInfo viewModule, ModuleInfo targetModule, UserInfo user, out string errorMessage)
+        {
+            errorMessage = null;
+            if (targetModule == null)
+            {
+                errorMessage = "The selected data module was not found.";
+                return false;
+            }
+            if (targetModule.IsDeleted)
+            {
+                errorMessage = "The selected data module is not available.";
+                return false;
+            }
+            if (targetModule.ModuleDefinition.DefinitionName != App.Config.Opencontent)
+            {
+                errorMessage = "The selected module is not an OpenContent module.";
+                return false;
+            }
+            if (targetModule.OpenContentSettings().IsOtherModule)
+            {
+                errorMessage = "The selected module cannot be used as a data source because it is already bound to another module.";
+                return false;
+            }
+            if (viewModule != null && targetModule.PortalID != viewModule.PortalID && (user == null || !user.IsSuperUser))
+            {
+                errorMessage = "You do not have permission to bind a module from another portal.";
+                return false;
+            }
+            if (!new OpenContentModuleInfo(targetModule).HasEditRightsOnModule())
+            {
+                errorMessage = "You do not have permission to edit content on the selected data module.";
+                return false;
+            }
+            return true;
+        }
         public static bool HasAllUsersViewPermissions(this OpenContentModuleConfig module)
         {
             bool blnHasModuleViewPermissions = false;
@@ -26,7 +62,14 @@ namespace Satrabel.OpenContent.Components.Dnn
 
         public static bool HasEditPermissions(OpenContentModuleConfig ocModuleConfig, string editrole, bool editroleAllItems, int createdByUserId)
         {
-            return ocModuleConfig.ViewModule.HasEditRightsOnModule() || HasEditRole(ocModuleConfig, editrole, editroleAllItems, createdByUserId);
+            bool editRole = HasEditRole(ocModuleConfig, editrole, editroleAllItems, createdByUserId);
+            bool viewEdit = ocModuleConfig.ViewModule.HasEditRightsOnModule();
+            if (!viewEdit && !editRole)
+                return false;
+            if (!ocModuleConfig.Settings.IsOtherModule)
+                return true;
+            bool dataEdit = ocModuleConfig.DataModule.HasEditRightsOnModule();
+            return dataEdit || editRole;
         }
 
         /// <summary>

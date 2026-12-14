@@ -28,18 +28,18 @@ namespace Satrabel.OpenContent.Components.Lucene
         public int PageSize { get; private set; }
         public int PageIndex { get; private set; }
 
-        public SelectQueryDefinition Build(Select select)
+        public SelectQueryDefinition Build(Select select, PaginationLimits limits = null)
         {
-            BuildPage(select);
+            BuildPage(select, limits);
             Filter = BuildFilter(select.Filter);
             Query = BuildFilter(select.Query, "");
             Sort = BuildSort(select);
             return this;
         }
 
-        public SelectQueryDefinition Build(Select select, string cultureCode)
+        public SelectQueryDefinition Build(Select select, string cultureCode, PaginationLimits limits = null)
         {
-            BuildPage(select);
+            BuildPage(select, limits);
             Filter = BuildFilter(select.Filter);
             Query = BuildFilter(select.Query, cultureCode);
             Sort = BuildSort(select);
@@ -48,11 +48,35 @@ namespace Satrabel.OpenContent.Components.Lucene
 
         #region private methods
 
-        private SelectQueryDefinition BuildPage(Select select)
+        private SelectQueryDefinition BuildPage(Select select, PaginationLimits limits)
         {
-            PageSize = select.PageSize == 0 ? Select.DefaultPageSize : select.PageSize;
-            PageIndex = select.PageIndex;
-            // ????? DefaultNoResults = ;
+            if (limits == null)
+            {
+                limits = PaginationLimits.Client;
+            }
+
+            long pageSize = select.PageSize == 0 ? Select.DefaultPageSize : select.PageSize;
+            if (pageSize < limits.MinPageSize)
+            {
+                pageSize = limits.MinPageSize;
+            }
+            else if (pageSize > limits.MaxPageSize)
+            {
+                pageSize = limits.MaxPageSize;
+            }
+
+            long pageIndex = select.PageIndex;
+            if (pageIndex < limits.MinPageIndex)
+            {
+                pageIndex = limits.MinPageIndex;
+            }
+            else if (pageIndex > limits.MaxPageIndex)
+            {
+                pageIndex = limits.MaxPageIndex;
+            }
+
+            PageSize = (int)pageSize;
+            PageIndex = (int)pageIndex;
             return this;
         }
 

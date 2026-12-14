@@ -57,9 +57,6 @@ namespace Satrabel.OpenContent.Components.Alpaca
             if (string.IsNullOrWhiteSpace(action))
                 return false;
 
-            if (string.Equals(action, "FormSubmit", StringComparison.OrdinalIgnoreCase))
-                return true;
-
             var actionsDs = ds as IDataActions;
             if (actionsDs == null)
                 return false;

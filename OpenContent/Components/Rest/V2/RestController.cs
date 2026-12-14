@@ -25,6 +25,26 @@ namespace Satrabel.OpenContent.Components.Rest.V2
 
     public class RestController : DnnApiController
     {
+        private HttpResponseMessage TryResolveReadCollection(OpenContentModuleConfig module, string entity, out string collection)
+        {
+            collection = null;
+            string error;
+            if (!OpenContentCollectionAccess.TryValidateContentCollection(module, entity, out collection, out error))
+                return Request.CreateResponse(HttpStatusCode.NotFound);
+            if (!OpenContentCollectionAccess.HasCollectionViewAccess(module, collection))
+                return Request.CreateResponse(HttpStatusCode.Unauthorized);
+            return null;
+        }
+
+        private HttpResponseMessage TryResolveWriteCollection(OpenContentModuleConfig module, string entity, out string collection)
+        {
+            collection = null;
+            string error;
+            if (!OpenContentCollectionAccess.TryValidateContentCollection(module, entity, out collection, out error))
+                return Request.CreateResponse(HttpStatusCode.NotFound);
+            return null;
+        }
+
         //[ValidateAntiForgeryToken]
         [SupportedModules("OpenContent")]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
@@ -32,8 +52,11 @@ namespace Satrabel.OpenContent.Components.Rest.V2
         {
             try
             {
-                var collection = entity;
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                string collection;
+                var collectionFailure = TryResolveReadCollection(module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
                 JObject reqOptions = null;
                 //if (!string.IsNullOrEmpty(req.options))
@@ -97,7 +120,12 @@ namespace Satrabel.OpenContent.Components.Rest.V2
         {
             try
             {
-                var collection = entity;
+                OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                string collection;
+                var collectionFailure = TryResolveReadCollection(module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
+
                 RestSelect restSelect = new RestSelect()
                 {
                     PageIndex = pageIndex,
@@ -115,7 +143,6 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                 ModuleInfo activeModule = ActiveModule;
 
                 OpenContentSettings settings = activeModule.OpenContentSettings();
-                OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 JObject reqOptions = null;
 
                 if (module.IsListMode())
@@ -187,7 +214,6 @@ namespace Satrabel.OpenContent.Components.Rest.V2
         {
             try
             {
-                var collection = entity;
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
 
                 var manifest = module.Settings.Manifest;
@@ -198,7 +224,6 @@ namespace Satrabel.OpenContent.Components.Rest.V2
 
                     IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                     var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-                    dsContext.Collection = collection;
                     var dsItem = ds.GetData(dsContext, dataManifest.ScopeType, dataManifest.StorageKey ?? entity);
                     if (dsItem != null)
                     {
@@ -228,10 +253,12 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             // update
             try
             {
-                var collection = entity;
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                string collection;
+                var collectionFailure = TryResolveWriteCollection(module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
-                var manifest = module.Settings.Template.Manifest;
                 int createdByUserid = -1;
 
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
@@ -255,7 +282,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                     if (dsItem != null)
                         createdByUserid = dsItem.CreatedByUserId;
                 }
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
+                if (!OpenContentCollectionAccess.HasCollectionEditAccess(module, collection, createdByUserid))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -309,9 +336,12 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             // action
             try
             {
-                var collection = entity;
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                var manifest = module.Settings.Template.Manifest;
+                string collection;
+                var collectionFailure = TryResolveWriteCollection(module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
+
                 int createdByUserid = -1;
 
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
@@ -336,7 +366,11 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                     if (dsItem != null)
                         createdByUserid = dsItem.CreatedByUserId;
                 }
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
+                if (!OpenContentCollectionAccess.HasCollectionEditAccess(module, collection, createdByUserid))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+                if (string.Equals(memberAction, "FormSubmit", StringComparison.OrdinalIgnoreCase))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -368,15 +402,16 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             // Add
             try
             {
-                var collection = entity;
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-
-                var manifest = module.Settings.Template.Manifest;
+                string collection;
+                var collectionFailure = TryResolveWriteCollection(module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
                 dsContext.Collection = collection;
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+                if (!OpenContentCollectionAccess.HasCollectionEditAccess(module, collection, -1))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -400,9 +435,12 @@ namespace Satrabel.OpenContent.Components.Rest.V2
 
             try
             {
-                var collection = entity;
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                var manifest = module.Settings.Template.Manifest;
+                string collection;
+                var collectionFailure = TryResolveWriteCollection(module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
+
                 int createdByUserid = -1;
 
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
@@ -426,7 +464,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                     if (dsItem != null)
                         createdByUserid = dsItem.CreatedByUserId;
                 }
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
+                if (!OpenContentCollectionAccess.HasCollectionEditAccess(module, collection, createdByUserid))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }

@@ -5,7 +5,7 @@
     <fieldset>
         <div class="dnnFormItem">
             <asp:GridView ID="gvData" runat="server" CssClass="dnnGrid" GridLines="None"  Width="98%" 
-                EnableViewState="true" BorderStyle="None" >
+                EnableViewState="true" BorderStyle="None" AutoGenerateColumns="false">
                 <Columns>
                     <asp:TemplateField HeaderText="Action">
                         <ItemTemplate>

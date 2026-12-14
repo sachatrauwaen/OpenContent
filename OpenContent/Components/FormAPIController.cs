@@ -80,80 +80,104 @@ namespace Satrabel.OpenContent.Components
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Submit()
         {
-            SubmitDTO req = JsonConvert.DeserializeObject<SubmitDTO>(HttpContextSource.Current.Request.Form["data"].ToString());
-            var form = req.form;
-            var data = new JObject();
-            data["form"] = req.form;
-            string jsonSettings = ActiveModule.ModuleSettings["formsettings"] as string;
-            if (!string.IsNullOrEmpty(jsonSettings))
-            {
-                data["formSettings"] = JObject.Parse(jsonSettings);
-            }
+            var context = HttpContextSource.Current;
+            var dataField = context.Request.Form["data"];
+            if (string.IsNullOrEmpty(dataField))
+                return ErrorsResponse("Invalid submission data.");
 
-            if (data["formSettings"] != null && data["formSettings"]["Settings"]["Captcha"] != null && data["formSettings"]["Settings"]["Captcha"].Value<bool>())
-
-            {
-                if (data["form"]["captcha"] == null || string.IsNullOrEmpty(data["form"]["captcha"].Value<string>()))
-                {
-                    return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string>() { "Captcha is required." } });
-                }
-                if (!IsValid(data["form"]["captcha"].Value<string>()))
-                {
-                    return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string>() { "Captcha is not valid." } });
-                }
-
-            }
-            var statuses = new List<FilesStatus>();
+            SubmitDTO req;
             try
             {
-                //todo can we eliminate the HttpContext here
-                UploadWholeFile(HttpContextSource.Current, statuses);
-                var files = new JArray();
+                req = JsonConvert.DeserializeObject<SubmitDTO>(dataField);
+            }
+            catch (JsonException)
+            {
+                return ErrorsResponse("Invalid submission data.");
+            }
+
+            JObject formDef;
+            JObject formSettingsJson;
+            if (!FormSubmitGuard.TryGetFormContext(ActiveModule, out formDef, out formSettingsJson, out var contextError))
+                return ErrorsResponse(contextError);
+
+            if (!FormSubmitGuard.TryAcquireRateLimit(PortalSettings.PortalId, ActiveModule.ModuleID, context.Request.UserHostAddress))
+                return ErrorsResponse("Too many submissions.");
+
+            var form = req?.form;
+            form?.Remove("Files");
+            form?.Remove("formSettings");
+
+            var data = new JObject { ["form"] = form };
+            data["formSettings"] = formSettingsJson;
+
+            if (formSettingsJson["Settings"]?["Captcha"]?.Value<bool>() == true)
+            {
+                if (form?["captcha"] == null || string.IsNullOrEmpty(form["captcha"].Value<string>()))
+                    return ErrorsResponse("Captcha is required.");
+                if (!IsValid(form["captcha"].Value<string>()))
+                    return ErrorsResponse("Captcha is not valid.");
+            }
+
+            var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+            IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
+            var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
+            var dsItem = ds.Get(dsContext, req?.id);
+
+            if (!FormSubmitGuard.IsFormSubmitAllowed(ds, dsContext, dsItem))
+                return ErrorsResponse("Form submission is not allowed.");
+
+            if (req?.form != null)
+            {
+                req.form = OpenContentWriteUtils.SanitizeWithDefinition(req.form, formDef);
+                data["form"] = req.form;
+                form = req.form;
+            }
+
+            var sessionId = Guid.NewGuid().ToString("N");
+            var allowedKeys = FormSubmitGuard.GetAllowedMultipartKeys(formDef);
+            List<FilesStatus> statuses;
+            List<int> stagedFileIds;
+            string uploadError;
+            if (!TryUploadFormFiles(context, module, sessionId, allowedKeys, out statuses, out stagedFileIds, out uploadError))
+            {
+                FormSubmitGuard.DeleteStagedFormFiles(stagedFileIds, PortalSettings.PortalId);
+                return ErrorsResponse(uploadError);
+            }
+
+            var allowedAttachmentFileIds = new HashSet<int>();
+            var files = new JArray();
+            if (form != null)
                 form["Files"] = files;
-                int i = 1;
-                foreach (var item in statuses)
-                {
-                    var file = new JObject();
-                    file["id"] = item.id;
-                    file["name"] = item.name;
-                    file["url"] = FormUtils.ToAbsoluteUrl(item.url);
-                    files.Add(file);
-                    //form["File"+i] = OpenFormUtils.ToAbsoluteUrl(item.url);                    
-                    i++;
-                }
-            }
-            catch (Exception exc)
+            foreach (var item in statuses)
             {
-                App.Services.Logger.Error(exc);
+                if (!item.success)
+                    continue;
+                allowedAttachmentFileIds.Add(item.id);
+                var file = new JObject();
+                file["id"] = item.id;
+                file["name"] = item.name;
+                file["url"] = FormUtils.ToAbsoluteUrl(item.url);
+                files.Add(file);
             }
+            data["__allowedFormAttachmentFileIds"] = new JArray(allowedAttachmentFileIds);
+
+            const string action = "FormSubmit";
             try
             {
-                var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                OpenContentSettings settings = ActiveModule.OpenContentSettings();
-                if (settings.TemplateAvailable && req.form != null)
-                {
-                    var formDef = new FormBuilder(settings.TemplateDir).BuildForm("form");
-                    req.form = OpenContentWriteUtils.SanitizeWithDefinition(req.form, formDef);
-                    data["form"] = req.form;
-                }
-
-                IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
-                var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-                var dsItem = ds.Get(dsContext, req.id);
-                string action = string.IsNullOrEmpty(req.action) ? "FormSubmit" : req.action;
-                if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, action))
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
-
                 var res = ds.Action(dsContext, action, dsItem, data);
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
             catch (Exception exc)
             {
+                FormSubmitGuard.DeleteStagedFormFiles(stagedFileIds, PortalSettings.PortalId);
                 App.Services.Logger.Error(exc);
                 return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
             }
+        }
+
+        private HttpResponseMessage ErrorsResponse(string message)
+        {
+            return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string> { message } });
         }
 
         private bool IsValid(string userData)
@@ -174,93 +198,133 @@ namespace Satrabel.OpenContent.Components
             return isValid;
         }
 
-        private void UploadWholeFile(HttpContextBase context, ICollection<FilesStatus> statuses)
+        private bool TryUploadFormFiles(
+            HttpContextBase context,
+            OpenContentModuleConfig module,
+            string sessionId,
+            HashSet<string> allowedMultipartKeys,
+            out List<FilesStatus> statuses,
+            out List<int> stagedFileIds,
+            out string error)
         {
-            IFileManager _fileManager = FileManager.Instance;
-            IFolderManager _folderManager = FolderManager.Instance;
-            for (var i = 0; i < context.Request.Files.Count; i++)
+            statuses = new List<FilesStatus>();
+            stagedFileIds = new List<int>();
+            error = null;
+
+            var fileManager = FileManager.Instance;
+            var folderManager = FolderManager.Instance;
+            int moduleId = module.DataModule.ModuleId;
+            int portalId = PortalSettings.PortalId;
+            int fileCount = context.Request.Files?.Count ?? 0;
+
+            if (fileCount == 0)
+                return true;
+
+            if (fileCount > FormSubmitGuard.MaxFilesPerSubmit)
             {
-                var file = context.Request.Files[i];
-                if (file == null) continue;
-
-                var fileName = FileUploadController.CleanUpFileName(Path.GetFileName(file.FileName));
-
-
-                if (IsAllowedExtension(fileName))
-                {
-                    var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                    int itemUserId = 0;
-                    int.TryParse(context.Request.Form["itemId"], out itemUserId);
-                    string uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
-                        module,
-                        PortalSettings,
-                        _folderManager,
-                        context.Request.Form["uploadfolder"],
-                        false,
-                        context.Request.Form["itemKey"],
-                        itemUserId,
-                        UploadFolderKind.Form);
-                    if (!OpenContentUploadPathUtils.IsAllowedUploadPath(uploadfolder, module.DataModule.ModuleId, allowUserFolderPaths: true))
-                    {
-                        statuses.Add(new FilesStatus
-                        {
-                            success = false,
-                            name = fileName,
-                            message = "Invalid upload folder."
-                        });
-                        continue;
-                    }
-
-                    var userFolder = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
-                    if (userFolder == null)
-                    {
-                        // Get folder mapping
-                        var folderMapping = FolderMappingController.Instance.GetFolderMapping(PortalSettings.PortalId, "Secure");
-                        userFolder = _folderManager.AddFolder(folderMapping, uploadfolder);
-                        //userFolder = _folderManager.AddFolder(PortalSettings.PortalId, uploadfolder);
-                    }
-                    int suffix = 0;
-                    string baseFileName = Path.GetFileNameWithoutExtension(fileName);
-                    string extension = Path.GetExtension(fileName);
-                    var fileInfo = _fileManager.GetFile(userFolder, fileName);
-                    while (fileInfo != null)
-                    {
-                        suffix++;
-                        fileName = baseFileName + "-" + suffix + extension;
-                        fileInfo = _fileManager.GetFile(userFolder, fileName);
-                    }
-                    fileInfo = _fileManager.AddFile(userFolder, fileName, file.InputStream, true);
-                    var fileIcon = IconController.IconURL("Ext" + fileInfo.Extension, "32x32");
-                    if (!File.Exists(context.Server.MapPath(fileIcon)))
-                    {
-                        fileIcon = IconController.IconURL("File", "32x32");
-                    }
-
-                    statuses.Add(new FilesStatus
-                    {
-                        success = true,
-                        name = fileName,
-                        extension = fileInfo.Extension,
-                        type = fileInfo.ContentType,
-                        size = file.ContentLength,
-                        progress = "1.0",
-                        url = _fileManager.GetUrl(fileInfo),
-                        thumbnail_url = fileIcon,
-                        message = "success",
-                        id = fileInfo.FileId,
-                    });
-                }
-                else
-                {
-                    statuses.Add(new FilesStatus
-                    {
-                        success = false,
-                        name = fileName,
-                        message = "File type not allowed."
-                    });
-                }
+                error = "Too many files in this submission.";
+                return false;
             }
 
+            if (allowedMultipartKeys == null || allowedMultipartKeys.Count == 0)
+            {
+                error = "File uploads are not allowed for this form.";
+                return false;
+            }
+
+            string uploadFolder = OpenContentUploadPathUtils.GetFormSubmissionUploadFolder(moduleId, sessionId);
+            if (string.IsNullOrEmpty(uploadFolder))
+            {
+                error = "Invalid upload path.";
+                return false;
+            }
+
+            var userFolder = OpenContentUploadPathUtils.GetOrCreateSecureFolder(folderManager, portalId, uploadFolder);
+            if (userFolder == null)
+            {
+                error = "Unable to create upload folder.";
+                return false;
+            }
+
+            long totalBytes = 0;
+            int maxFileBytes = FormSubmitGuard.MaxFileBytes;
+
+            for (var i = 0; i < fileCount; i++)
+            {
+                var postedFile = context.Request.Files[i];
+                if (postedFile == null || postedFile.ContentLength == 0)
+                    continue;
+
+                string multipartKey = context.Request.Files.AllKeys != null ? context.Request.Files.AllKeys[i] : null;
+                if (!FormSubmitGuard.IsMultipartKeyAllowed(multipartKey, allowedMultipartKeys))
+                {
+                    error = "File upload is not allowed for field '" + (multipartKey ?? "") + "'.";
+                    return false;
+                }
+
+                if (postedFile.ContentLength > maxFileBytes)
+                {
+                    error = "A file exceeds the maximum allowed size.";
+                    return false;
+                }
+
+                totalBytes += postedFile.ContentLength;
+                if (totalBytes > FormSubmitGuard.MaxTotalBytesPerSubmit)
+                {
+                    error = "Total upload size exceeds the maximum allowed.";
+                    return false;
+                }
+
+                var fileName = FileUploadController.CleanUpFileName(Path.GetFileName(postedFile.FileName));
+                if (!IsAllowedExtension(fileName))
+                {
+                    error = "File type not allowed: " + fileName;
+                    return false;
+                }
+
+                int suffix = 0;
+                string baseFileName = Path.GetFileNameWithoutExtension(fileName);
+                string extension = Path.GetExtension(fileName);
+                var fileInfo = fileManager.GetFile(userFolder, fileName);
+                while (fileInfo != null)
+                {
+                    suffix++;
+                    fileName = baseFileName + "-" + suffix + extension;
+                    fileInfo = fileManager.GetFile(userFolder, fileName);
+                }
+
+                try
+                {
+                    fileInfo = fileManager.AddFile(userFolder, fileName, postedFile.InputStream, true);
+                }
+                catch (Exception ex)
+                {
+                    App.Services.Logger.Error(ex);
+                    error = "File upload failed.";
+                    return false;
+                }
+
+                stagedFileIds.Add(fileInfo.FileId);
+                var fileIcon = IconController.IconURL("Ext" + fileInfo.Extension, "32x32");
+                if (!File.Exists(context.Server.MapPath(fileIcon)))
+                    fileIcon = IconController.IconURL("File", "32x32");
+
+                statuses.Add(new FilesStatus
+                {
+                    success = true,
+                    name = fileName,
+                    extension = fileInfo.Extension,
+                    type = fileInfo.ContentType,
+                    size = postedFile.ContentLength,
+                    progress = "1.0",
+                    url = fileManager.GetUrl(fileInfo),
+                    thumbnail_url = fileIcon,
+                    message = "success",
+                    id = fileInfo.FileId,
+                });
+            }
+
+            return true;
         }
 
         private static bool IsAllowedExtension(string fileName)
