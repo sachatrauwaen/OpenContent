@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Web;
 using System.Web.Caching;
 using DotNetNuke.Common.Utilities;
 using DotNetNuke.Entities.Modules;
@@ -159,27 +162,96 @@ namespace Satrabel.OpenContent.Components.Form
             keys.Add(fieldName + "_files[]");
         }
 
+        private sealed class RateLimitCounter
+        {
+            public int Count;
+        }
+
+        // DotNetNuke.Services.UserRequest.UserRequestIPAddressController only exists since DNN 9.2,
+        // while this module still supports older cores (see CoreVersion in OpenContent.dnn): resolve it by reflection.
+        private static readonly MethodInfo UserRequestIpMethod = FindUserRequestIpMethod();
+
+        private static MethodInfo FindUserRequestIpMethod()
+        {
+            try
+            {
+                var type = Type.GetType("DotNetNuke.Services.UserRequest.UserRequestIPAddressController, DotNetNuke", false);
+                return type == null
+                    ? null
+                    : type.GetMethod("GetUserRequestIPAddress", new[] { typeof(HttpRequestBase) });
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Gets the client IP address, honouring the proxy header configured in DNN (Host Settings) when available,
+        /// so that visitors behind a load balancer or CDN are not all seen as the proxy's address.
+        /// </summary>
+        public static string GetClientIpAddress(HttpRequestBase request)
+        {
+            if (request == null)
+                return null;
+
+            if (UserRequestIpMethod != null)
+            {
+                try
+                {
+                    var controllerType = UserRequestIpMethod.DeclaringType;
+                    var instance = controllerType
+                        .GetProperty("Instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
+                        ?.GetValue(null, null);
+                    var ip = instance == null
+                        ? null
+                        : UserRequestIpMethod.Invoke(instance, new object[] { request }) as string;
+                    if (!string.IsNullOrWhiteSpace(ip))
+                        return ip.Trim();
+                }
+                catch (Exception ex)
+                {
+                    App.Services.Logger.Warn("Could not resolve the client IP address through DNN: " + ex.Message);
+                }
+            }
+
+            return request.UserHostAddress;
+        }
+
+        public static bool TryAcquireRateLimit(int portalId, int moduleId, HttpRequestBase request)
+        {
+            return TryAcquireRateLimit(portalId, moduleId, GetClientIpAddress(request));
+        }
+
+        /// <summary>
+        /// Fixed-window rate limit per portal, module and client IP.
+        /// The counter is created atomically (<see cref="Cache.Add"/>) and incremented with
+        /// <see cref="Interlocked.Increment(ref int)"/>, so concurrent requests cannot exceed the limit.
+        /// </summary>
         public static bool TryAcquireRateLimit(int portalId, int moduleId, string ip)
         {
             if (string.IsNullOrWhiteSpace(ip))
                 ip = "unknown";
 
             var cacheKey = string.Format("OpenContent:FormSubmit:{0}:{1}:{2}", portalId, moduleId, ip);
-            var cached = DataCache.GetCache(cacheKey);
-            int count = cached == null ? 0 : Convert.ToInt32(cached);
+            var cache = HttpRuntime.Cache;
 
-            if (count >= RateLimitMaxRequests)
-                return false;
+            var counter = cache.Get(cacheKey) as RateLimitCounter;
+            if (counter == null)
+            {
+                var created = new RateLimitCounter();
+                // Add returns the existing item when another request created it first
+                counter = cache.Add(
+                    cacheKey,
+                    created,
+                    null,
+                    DateTime.UtcNow.AddSeconds(RateLimitWindowSeconds),
+                    Cache.NoSlidingExpiration,
+                    CacheItemPriority.Default,
+                    null) as RateLimitCounter ?? created;
+            }
 
-            DataCache.SetCache(
-                cacheKey,
-                count + 1,
-                (DNNCacheDependency)null,
-                DateTime.Now.AddSeconds(RateLimitWindowSeconds),
-                Cache.NoSlidingExpiration,
-                CacheItemPriority.Default,
-                null);
-            return true;
+            return Interlocked.Increment(ref counter.Count) <= RateLimitMaxRequests;
         }
 
         public static bool IsMultipartKeyAllowed(string multipartKey, HashSet<string> allowedKeys)

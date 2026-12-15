@@ -62,13 +62,6 @@ namespace Satrabel.OpenContent.Components
         [IFrameSupportedValidateAntiForgeryToken]
         public HttpResponseMessage UploadFile()
         {
-            var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-            var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
-            {
-                return Request.CreateResponse(HttpStatusCode.Unauthorized);
-            }
-
             var statuses = new List<FilesStatus>();
             try
             {
@@ -90,15 +83,16 @@ namespace Satrabel.OpenContent.Components
         public HttpResponseMessage DeleteFile()
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-            var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
-            {
-                return Request.CreateResponse(HttpStatusCode.Unauthorized);
-            }
 
             try
             {
                 var context = HttpContextSource.Current;
+                string itemId = context.Request.Form["itemId"];
+                if (!AuthorizeUpload(module, PortalSettings, itemId))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+
                 string fileName = "";
                 if (!string.IsNullOrEmpty(context.Request.Form["name"]))
                 {
@@ -120,7 +114,6 @@ namespace Satrabel.OpenContent.Components
                     secure = context.Request.Form["secure"] == "true";
                 }
 
-                string itemId = context.Request.Form["itemId"];
                 string uploadfolder = OpenContentUploadPathUtils.ResolveUploadFolder(
                     module,
                     PortalSettings,
@@ -169,13 +162,6 @@ namespace Satrabel.OpenContent.Components
         [IFrameSupportedValidateAntiForgeryToken]
         public HttpResponseMessage UploadEasyImage()
         {
-            var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-            var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
-            {
-                return Request.CreateResponse(HttpStatusCode.Unauthorized);
-            }
-
             var statuses = new List<FilesStatus>();
             try
             {
@@ -273,6 +259,17 @@ namespace Satrabel.OpenContent.Components
                         && context.Request.Form["hidden"] == "true";
                     string itemKeyForm = context.Request.Form["itemKey"];
 
+                    if (!AuthorizeUpload(module, PortalSettings, itemId))
+                    {
+                        statuses.Add(new FilesStatus
+                        {
+                            success = false,
+                            name = fileName,
+                            message = "Permission denied."
+                        });
+                        return;
+                    }
+
                     string uploadfolder;
                     if (isCropped)
                     {
@@ -321,6 +318,16 @@ namespace Satrabel.OpenContent.Components
                     }
 
                     IFolderInfo uploadFolderInfo = GetOrCreateFolder(secure, uploadfolder, module, itemId);
+                    if (uploadFolderInfo == null)
+                    {
+                        statuses.Add(new FilesStatus
+                        {
+                            success = false,
+                            name = fileName,
+                            message = "Permission denied."
+                        });
+                        return;
+                    }
 
                     if (deleteOld && !string.IsNullOrEmpty(old))
                     {
@@ -334,7 +341,16 @@ namespace Satrabel.OpenContent.Components
                     var fileInfo = _fileManager.GetFile(uploadFolderInfo, fileName);
                     if (fileInfo != null && overwrite.HasValue && overwrite.Value)
                     {
-                        //fileInfo = _fileManager.UpdateFile(fileInfo, file.InputStream);
+                        if (!OpenContentUploadPathUtils.CanDeleteModuleUploadFile(fileInfo, module, PortalSettings, _folderManager, itemId))
+                        {
+                            statuses.Add(new FilesStatus
+                            {
+                                success = false,
+                                name = fileName,
+                                message = "Permission denied."
+                            });
+                            return;
+                        }
                         fileInfo = _fileManager.AddFile(uploadFolderInfo, fileName, file.InputStream, true);
                     }
                     else if (fileInfo != null && overwrite.HasValue && !overwrite.Value)
@@ -419,37 +435,30 @@ namespace Satrabel.OpenContent.Components
                 Logger.Warn($"Skipped delete for file id {file.FileId}: portal, folder, or permission check failed.");
         }
 
+        private static bool AuthorizeUpload(OpenContentModuleConfig module, DotNetNuke.Entities.Portals.PortalSettings portalSettings, string itemId)
+        {
+            var manifest = module.Settings.Template.Manifest;
+            return DnnPermissionsUtils.HasEditPermissionsForItemContext(
+                module,
+                portalSettings,
+                manifest.GetEditRole(),
+                manifest.GetEditRoleAllItems(),
+                itemId);
+        }
+
         private IFolderInfo GetOrCreateFolder(bool secure, string uploadfolder, OpenContentModuleConfig module, string itemId)
         {
             if (!OpenContentUploadPathUtils.IsAllowedUploadPath(module, PortalSettings, _folderManager, uploadfolder, true, itemId))
                 throw new InvalidOperationException("Upload path is not allowed.");
 
-            var userFolder = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
-            if (userFolder == null)
-            {
-                var folders = uploadfolder.Split('/');
-                string parentFolder="";
-                foreach (var folder in folders)
-                {
-                    parentFolder += "/"+folder;
-                    parentFolder = parentFolder.Trim('/');
-                    var dnnFolder = _folderManager.GetFolder(PortalSettings.PortalId, parentFolder);
-                    if (dnnFolder == null)
-                    {
-                        if (secure)
-                        {
-                            var folderMapping = FolderMappingController.Instance.GetFolderMapping(PortalSettings.PortalId, "Secure");
-                            userFolder = _folderManager.AddFolder(folderMapping, parentFolder);
-                        }
-                        else
-                        {
-                            userFolder = _folderManager.AddFolder(PortalSettings.PortalId, parentFolder);
-                        }
-                    }
-                }
-            }
-
-            return userFolder;
+            return OpenContentUploadPathUtils.GetOrCreateModuleUploadFolder(
+                _folderManager,
+                PortalSettings.PortalId,
+                uploadfolder,
+                secure,
+                module,
+                PortalSettings,
+                itemId);
         }
 
         /*

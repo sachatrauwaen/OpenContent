@@ -193,6 +193,7 @@ namespace Satrabel.OpenContent.Components.TemplateHelpers
         }
 
 
+        // Callers must validate dimensions (see OpenContentUploadPathUtils.TryValidateCropOutputDimensions).
         internal static Image Resize(Image image, int scaledWidth, int scaledHeight)
         {
             return new Bitmap(image, scaledWidth, scaledHeight);

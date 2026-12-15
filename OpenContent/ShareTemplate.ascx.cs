@@ -313,20 +313,25 @@ namespace Satrabel.OpenContent
                
             
         }
-        private void WriteFileToHttpContext(string FileName, ContentDisposition contentDisposition)
+        private void WriteFileToHttpContext(string FileName, ContentDisposition contentDisposition, bool deleteFileAfterStream = false)
         {
             var scriptTimeOut = HttpContext.Current.Server.ScriptTimeout;
             HttpContext.Current.Server.ScriptTimeout = int.MaxValue;
             var objResponse = HttpContext.Current.Response;
             objResponse.ClearContent();
             objResponse.ClearHeaders();
+            var downloadFileName = Path.GetFileName(FileName);
+            if (downloadFileName.EndsWith(Globals.glbProtectedExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                downloadFileName = downloadFileName.Substring(0, downloadFileName.Length - Globals.glbProtectedExtension.Length);
+            }
             switch (contentDisposition)
             {
                 case ContentDisposition.Attachment:
-                    objResponse.AppendHeader("content-disposition", "attachment; filename=\"" + Path.GetFileName(FileName) + "\"");
+                    objResponse.AppendHeader("content-disposition", "attachment; filename=\"" + downloadFileName + "\"");
                     break;
                 case ContentDisposition.Inline:
-                    objResponse.AppendHeader("content-disposition", "inline; filename=\"" + Path.GetFileName(FileName) + "\"");
+                    objResponse.AppendHeader("content-disposition", "inline; filename=\"" + downloadFileName + "\"");
                     break;
                 default:
                     throw new ArgumentOutOfRangeException("contentDisposition");
@@ -334,7 +339,7 @@ namespace Satrabel.OpenContent
             //objResponse.AppendHeader("Content-Length", File.get.ToString());
 #if DNN7
 #else
-            objResponse.ContentType = FileContentTypeManager.Instance.GetContentType(Path.GetExtension(FileName).Replace(".", ""));
+            objResponse.ContentType = FileContentTypeManager.Instance.GetContentType(Path.GetExtension(downloadFileName).Replace(".", ""));
 #endif
             try
             {
@@ -344,6 +349,20 @@ namespace Satrabel.OpenContent
             {
                 //Logger.Error(ex);
                 objResponse.Write("Error : " + ex.Message);
+            }
+            finally
+            {
+                if (deleteFileAfterStream && File.Exists(FileName))
+                {
+                    try
+                    {
+                        File.Delete(FileName);
+                    }
+                    catch (Exception ex)
+                    {
+                        DotNetNuke.Services.Exceptions.Exceptions.LogException(ex);
+                    }
+                }
             }
             objResponse.Flush();
             objResponse.End();
@@ -436,7 +455,7 @@ namespace Satrabel.OpenContent
             var fe = new Components.Export.FullExport(TabId, ModuleId);
             
             var zipFileName = fe.Export();
-            WriteFileToHttpContext(zipFileName, ContentDisposition.Attachment);
+            WriteFileToHttpContext(zipFileName, ContentDisposition.Attachment, deleteFileAfterStream: true);
         }
     }
 }

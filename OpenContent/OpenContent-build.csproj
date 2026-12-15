@@ -256,29 +256,7 @@
     <Compile Include="Components\Rest\RestRule.cs" />
     <Compile Include="Components\Rest\RestSelect.cs" />
     <Compile Include="Components\Rest\RestSort.cs" />
-    <Compile Include="Components\Rest\Swagger\CamelCaseExceptDictionaryResolver.cs" />
-    <Compile Include="Components\Rest\Swagger\CollectionFormat.cs" />
-    <Compile Include="Components\Rest\Swagger\Contact.cs" />
-    <Compile Include="Components\Rest\Swagger\ExternalDoc.cs" />
-    <Compile Include="Components\Rest\Swagger\Info.cs" />
-    <Compile Include="Components\Rest\Swagger\ItemsObject.cs" />
-    <Compile Include="Components\Rest\Swagger\License.cs" />
-    <Compile Include="Components\Rest\Swagger\Location.cs" />
-    <Compile Include="Components\Rest\Swagger\OAuth2Flow.cs" />
-    <Compile Include="Components\Rest\Swagger\Operation.cs" />
-    <Compile Include="Components\Rest\Swagger\Parameter.cs" />
-    <Compile Include="Components\Rest\Swagger\PathItem.cs" />
-    <Compile Include="Components\Rest\Swagger\Protocol.cs" />
-    <Compile Include="Components\Rest\Swagger\Response.cs" />
-    <Compile Include="Components\Rest\Swagger\SchemaObject.cs" />
-    <Compile Include="Components\Rest\Swagger\SchemaType.cs" />
-    <Compile Include="Components\Rest\Swagger\SecurityDefinition.cs" />
-    <Compile Include="Components\Rest\Swagger\SecurityRequirement.cs" />
-    <Compile Include="Components\Rest\Swagger\SecuritySchemeType.cs" />
-    <Compile Include="Components\Rest\Swagger\SwaggerController.cs" />
-    <Compile Include="Components\Rest\Swagger\SwaggerRoot.cs" />
-    <Compile Include="Components\Rest\Swagger\SwaggerSecurityScheme.cs" />
-    <Compile Include="Components\Rest\Swagger\Tag.cs" />
+   
     <Compile Include="Components\Rss\FeedParser.cs" />
     <Compile Include="Components\Rss\FeedItem.cs" />
     <Compile Include="Components\TemplateHelpers\Images\ImageFactory.cs" />
@@ -386,13 +364,6 @@
     </Compile>
     <Compile Include="Settings.ascx.designer.cs">
       <DependentUpon>Settings.ascx</DependentUpon>
-    </Compile>
-    <Compile Include="Swagger.ascx.cs">
-      <DependentUpon>Swagger.ascx</DependentUpon>
-      <SubType>ASPXCodeBehind</SubType>
-    </Compile>
-    <Compile Include="Swagger.ascx.designer.cs">
-      <DependentUpon>Swagger.ascx</DependentUpon>
     </Compile>
     <Compile Include="TemplateInit.ascx.cs">
       <DependentUpon>TemplateInit.ascx</DependentUpon>
@@ -576,7 +547,6 @@
     <Content Include="module.css" />
     <Content Include="ReleaseNotes.txt" />
     <Content Include="Settings.ascx" />
-    <Content Include="Swagger.ascx" />
     <Content Include="TemplateInit.ascx" />
     <Content Include="View.ascx" />
   </ItemGroup>

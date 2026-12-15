@@ -14,11 +14,9 @@ using Satrabel.OpenContent.Components.Dynamic;
 using System.Collections;
 using DotNetNuke.Entities.Portals;
 using Satrabel.OpenContent.Components.Logging;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Text.RegularExpressions;
 using DotNetNuke.Common.Utilities;
-using Satrabel.OpenContent.Components.Rest.Swagger;
 using System.Net.Http;
 using Satrabel.OpenContent.Components.Render;
 
@@ -1145,18 +1143,22 @@ namespace Satrabel.OpenContent.Components.Handlebars
                 }
             });
         }
-        private static readonly JsonSerializerSettings ConvertToJsonSerializerSettings = new JsonSerializerSettings
+        /// <summary>
+        /// Makes JSON text safe to embed in an HTML &lt;script&gt; block, without changing its format.
+        /// These characters can only occur inside JSON string literals, so replacing them with the equivalent
+        /// \u escape sequences yields identical JSON values (a value can no longer contain "&lt;/script&gt;" or "&lt;!--").
+        /// </summary>
+        private static string EscapeJsonForScriptContext(string json)
         {
-            // Escapes < and > as \\u003c / \\u003e so values cannot break out of embedding <script> blocks.
-            StringEscapeHandling = StringEscapeHandling.EscapeHtml,
-        };
+            if (string.IsNullOrEmpty(json))
+                return json;
 
-        private static string SerializeForScriptContext(object value)
-        {
-            if (value == null || value is DBNull)
-                return "null";
-
-            return JsonConvert.SerializeObject(value, Formatting.None, ConvertToJsonSerializerSettings);
+            return json
+                .Replace("<", "\\u003c")
+                .Replace(">", "\\u003e")
+                .Replace("&", "\\u0026")
+                .Replace("\u2028", "\\u2028")
+                .Replace("\u2029", "\\u2029");
         }
 
         private static void RegisterConvertToJsonHelper(HandlebarsDotNet.IHandlebars hbs)
@@ -1165,7 +1167,18 @@ namespace Satrabel.OpenContent.Components.Handlebars
             {
                 try
                 {
-                    writer.WriteSafeString(SerializeForScriptContext(parameters[0]));
+                    string res;
+                    var token = parameters[0] as JToken;
+                    if (token != null)
+                    {
+                        // a plain string value is output as is (not JSON), like before
+                        res = token.Type == JTokenType.String ? token.ToString() : EscapeJsonForScriptContext(token.ToString());
+                    }
+                    else
+                    {
+                        res = EscapeJsonForScriptContext(System.Web.Helpers.Json.Encode(parameters[0]));
+                    }
+                    writer.WriteSafeString(res);
                 }
                 catch (Exception)
                 {

@@ -63,6 +63,7 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override IDataItems GetAll(DataSourceContext context, Select selectQuery)
         {
+            EnsurePortalAdministrator(context);
             IEnumerable<PortalSettingInfoBase> all;
             if (DotNetNukeContext.Current.Application.Version.Major <= 7)
             {
@@ -107,7 +108,9 @@ namespace Satrabel.OpenContent.Components.Datasource
         }
         public override void Add(DataSourceContext context, JToken data)
         {
+            EnsurePortalAdministrator(context);
             var schema = GetAlpaca(context, true, false, false)["schema"] as JObject;
+            var allowed = GetEditableSettingNames(schema);
 
             if (DotNetNukeContext.Current.Application.Version.Major <= 7)
             {
@@ -131,6 +134,7 @@ namespace Satrabel.OpenContent.Components.Datasource
                     sett.CultureCode = data["CultureCode"]?.ToString() ?? "";
                 }
 
+                AssertSettingNameEditable(sett.SettingName, allowed);
                 Add(sett);
             }
             else
@@ -156,6 +160,7 @@ namespace Satrabel.OpenContent.Components.Datasource
                     if (sett.CultureCode == "") sett.CultureCode = null;
                 }
 
+                AssertSettingNameEditable(sett.SettingName, allowed);
                 Add(sett);
             }
 

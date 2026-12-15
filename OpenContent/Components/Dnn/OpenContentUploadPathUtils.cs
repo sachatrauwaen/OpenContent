@@ -13,6 +13,9 @@ namespace Satrabel.OpenContent.Components.Dnn
 {
     public static class OpenContentUploadPathUtils
     {
+        public const int MaxCropOutputDimension = 4000;
+        public const int MaxCroppersPerRequest = 20;
+
         public static string SanitizeItemKey(string itemKey)
         {
             if (string.IsNullOrEmpty(itemKey))
@@ -61,7 +64,7 @@ namespace Satrabel.OpenContent.Components.Dnn
 
             if (string.IsNullOrWhiteSpace(requestedFolder))
             {
-                string path = GetDefaultFolder(moduleId, secure, UploadFolderKind.ModuleFiles);
+                string path = GetDefaultUploadFolder(moduleId, secure, UploadFolderKind.ModuleFiles);
                 if (appendKeyOnDefault)
                     path = AppendItemKey(path, safeItemKey);
                 return path;
@@ -147,7 +150,6 @@ namespace Satrabel.OpenContent.Components.Dnn
 
             string[] allowedPrefixes =
             {
-                "OpenContent/FormFiles/" + moduleId + "/",
                 "OpenContent/Files/" + moduleId + "/",
                 "OpenContent/Secure/Files/" + moduleId + "/",
                 "OpenContent/Cropped/" + moduleId + "/",
@@ -244,7 +246,7 @@ namespace Satrabel.OpenContent.Components.Dnn
             UploadFolderKind kind)
         {
             int moduleId = module.DataModule.ModuleId;
-            string defaultFolder = GetDefaultFolder(moduleId, secure, kind);
+            string defaultFolder = GetDefaultUploadFolder(moduleId, secure, kind);
             string safeItemKey = SanitizeItemKey(itemKey);
 
             if (string.IsNullOrWhiteSpace(requestedFolder))
@@ -312,7 +314,7 @@ namespace Satrabel.OpenContent.Components.Dnn
             return folder;
         }
 
-        private static string GetDefaultFolder(int moduleId, bool secure, UploadFolderKind kind)
+        public static string GetDefaultUploadFolder(int moduleId, bool secure, UploadFolderKind kind)
         {
             switch (kind)
             {
@@ -323,6 +325,245 @@ namespace Satrabel.OpenContent.Components.Dnn
                 default:
                     return "OpenContent/" + (secure ? "Secure/" : "") + "Files/" + moduleId;
             }
+        }
+
+        public static bool IsFolderSecure(IFolderInfo folder, int portalId)
+        {
+            if (folder == null || portalId < 0)
+                return false;
+
+            string path;
+            if (TryNormalizeFolderPath(folder.FolderPath, out path)
+                && path.StartsWith("OpenContent/Secure/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var secureMapping = FolderMappingController.Instance.GetFolderMapping(portalId, "Secure");
+            if (secureMapping == null)
+                return false;
+
+            return folder.FolderMappingID == secureMapping.FolderMappingID;
+        }
+
+        public static bool IsAllowedSecureCropDestinationPath(string folderPath, int moduleId)
+        {
+            string path;
+            if (!TryNormalizeFolderPath(folderPath, out path))
+                return false;
+
+            string pathWithSlash = path.TrimEnd('/') + "/";
+            string[] securePrefixes =
+            {
+                "OpenContent/Secure/Files/" + moduleId + "/",
+                "OpenContent/Secure/Cropped/" + moduleId + "/",
+            };
+
+            return securePrefixes.Any(prefix => pathWithSlash.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+
+        public static string EnsureSecureCropDestinationPath(
+            string cropFolder,
+            int moduleId,
+            bool sourceIsSecure,
+            string defaultSecureFolder)
+        {
+            if (!sourceIsSecure)
+                return cropFolder;
+
+            if (IsAllowedSecureCropDestinationPath(cropFolder, moduleId))
+                return cropFolder;
+
+            return defaultSecureFolder;
+        }
+
+        public static bool TryAuthorizeCropSource(
+            IFileInfo file,
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
+            IFolderManager folderManager,
+            string itemId,
+            out IFolderInfo sourceFolder,
+            out bool sourceIsSecure)
+        {
+            sourceFolder = null;
+            sourceIsSecure = false;
+
+            if (file == null || module == null || portalSettings == null || folderManager == null)
+                return false;
+
+            int portalId = portalSettings.PortalId;
+            int moduleId = module.DataModule.ModuleId;
+            if (moduleId <= 0 || portalId < 0)
+                return false;
+
+            if (file.PortalId != portalId)
+                return false;
+
+            sourceFolder = folderManager.GetFolder(file.FolderId);
+            if (sourceFolder == null || sourceFolder.PortalID != portalId)
+                return false;
+
+            string path;
+            if (!TryNormalizeFolderPath(sourceFolder.FolderPath, out path))
+                return false;
+
+            var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
+            if (!IsAllowedUploadPath(path, moduleId, true, allowedUserPaths))
+                return false;
+
+            var folderInfo = sourceFolder as FolderInfo;
+            if (folderInfo == null || !FolderPermissionController.CanViewFolder(folderInfo))
+                return false;
+
+            sourceIsSecure = IsFolderSecure(sourceFolder, portalId);
+            return true;
+        }
+
+        public static IFolderInfo GetOrCreateModuleUploadFolder(
+            IFolderManager folderManager,
+            int portalId,
+            string folderPath,
+            bool secure,
+            OpenContentModuleConfig module = null,
+            PortalSettings portalSettings = null,
+            string itemId = null)
+        {
+            if (folderManager == null || portalId < 0 || string.IsNullOrWhiteSpace(folderPath))
+                return null;
+
+            IFolderInfo result = secure
+                ? GetOrCreateSecureFolder(folderManager, portalId, folderPath, module, portalSettings, itemId)
+                : GetOrCreateStandardModuleFolder(folderManager, portalId, folderPath, module, portalSettings, itemId);
+
+            if (result != null && module != null && portalSettings != null
+                && !CanWriteModuleUploadFolder(result, module, portalSettings, folderManager, itemId))
+                return null;
+
+            return result;
+        }
+
+        private static IFolderInfo GetOrCreateStandardModuleFolder(
+            IFolderManager folderManager,
+            int portalId,
+            string folderPath,
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
+            string itemId)
+        {
+            string path;
+            if (!TryNormalizeFolderPath(folderPath, out path))
+                return null;
+
+            IFolderInfo userFolder = folderManager.GetFolder(portalId, path);
+            if (userFolder != null)
+                return userFolder;
+
+            string parentFolder = "";
+            foreach (var segment in path.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string segmentPath = (parentFolder + "/" + segment).Trim('/');
+                var dnnFolder = folderManager.GetFolder(portalId, segmentPath);
+                if (dnnFolder == null)
+                {
+                    string parentPath = string.IsNullOrEmpty(parentFolder) ? "" : parentFolder.Trim('/');
+                    if (module != null && portalSettings != null && !CanCreateSubFolder(folderManager, portalId, parentPath))
+                        return null;
+                    folderManager.AddFolder(portalId, segmentPath);
+                }
+                parentFolder = segmentPath;
+            }
+
+            return folderManager.GetFolder(portalId, path);
+        }
+
+        public static bool IsCenterCropMode(int cropX, int cropY)
+        {
+            return cropX < 0 || cropY < 0;
+        }
+
+        public static bool TryValidateCropOutputDimensions(
+            int sourceWidth,
+            int sourceHeight,
+            int cropX,
+            int cropY,
+            int cropWidth,
+            int cropHeight,
+            int? resizeWidth,
+            int? resizeHeight,
+            bool centerCropMode,
+            out int outWidth,
+            out int outHeight,
+            out string error)
+        {
+            outWidth = 0;
+            outHeight = 0;
+            error = null;
+
+            if (sourceWidth <= 0 || sourceHeight <= 0)
+            {
+                error = "Invalid source image dimensions.";
+                return false;
+            }
+
+            if (centerCropMode)
+            {
+                if (resizeWidth.HasValue && resizeHeight.HasValue && resizeWidth.Value > 0 && resizeHeight.Value > 0)
+                {
+                    outWidth = resizeWidth.Value;
+                    outHeight = resizeHeight.Value;
+                }
+                else
+                {
+                    outWidth = cropWidth;
+                    outHeight = cropHeight;
+                }
+            }
+            else
+            {
+                if (cropWidth <= 0 || cropHeight <= 0)
+                {
+                    error = "Invalid crop dimensions.";
+                    return false;
+                }
+
+                if (cropX < 0 || cropY < 0
+                    || cropX + cropWidth > sourceWidth
+                    || cropY + cropHeight > sourceHeight)
+                {
+                    error = "Crop region is outside the source image.";
+                    return false;
+                }
+
+                outWidth = cropWidth;
+                outHeight = cropHeight;
+
+                if (resizeWidth.HasValue && resizeHeight.HasValue && resizeWidth.Value > 0 && resizeHeight.Value > 0)
+                {
+                    outWidth = resizeWidth.Value;
+                    outHeight = resizeHeight.Value;
+                }
+            }
+
+            if (outWidth <= 0 || outHeight <= 0)
+            {
+                error = "Invalid output dimensions.";
+                return false;
+            }
+
+            if (outWidth > MaxCropOutputDimension || outHeight > MaxCropOutputDimension)
+            {
+                error = "Output dimensions exceed the maximum allowed size.";
+                return false;
+            }
+
+            if (outWidth > sourceWidth || outHeight > sourceHeight)
+            {
+                error = "Output dimensions cannot exceed the source image.";
+                return false;
+            }
+
+            return true;
         }
 
         private static string AppendItemKey(string folder, string itemKey)
@@ -344,7 +585,13 @@ namespace Satrabel.OpenContent.Components.Dnn
             return "OpenContent/FormFiles/" + moduleId + "/" + sessionId.Trim();
         }
 
-        public static IFolderInfo GetOrCreateSecureFolder(IFolderManager folderManager, int portalId, string folderPath)
+        public static IFolderInfo GetOrCreateSecureFolder(
+            IFolderManager folderManager,
+            int portalId,
+            string folderPath,
+            OpenContentModuleConfig module = null,
+            PortalSettings portalSettings = null,
+            string itemId = null)
         {
             if (folderManager == null || portalId < 0 || string.IsNullOrWhiteSpace(folderPath))
                 return null;
@@ -361,10 +608,16 @@ namespace Satrabel.OpenContent.Components.Dnn
             string parentFolder = "";
             foreach (var segment in path.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                parentFolder = (parentFolder + "/" + segment).Trim('/');
-                var dnnFolder = folderManager.GetFolder(portalId, parentFolder);
+                string segmentPath = (parentFolder + "/" + segment).Trim('/');
+                var dnnFolder = folderManager.GetFolder(portalId, segmentPath);
                 if (dnnFolder == null)
-                    folderManager.AddFolder(folderMapping, parentFolder);
+                {
+                    string parentPath = string.IsNullOrEmpty(parentFolder) ? "" : parentFolder.Trim('/');
+                    if (module != null && portalSettings != null && !CanCreateSubFolder(folderManager, portalId, parentPath))
+                        return null;
+                    folderManager.AddFolder(folderMapping, segmentPath);
+                }
+                parentFolder = segmentPath;
             }
 
             return folderManager.GetFolder(portalId, path);
@@ -423,6 +676,55 @@ namespace Satrabel.OpenContent.Components.Dnn
                 return false;
 
             return FolderPermissionController.CanDeleteFolder(folderInfo);
+        }
+
+        public static bool CanWriteModuleUploadFolder(
+            IFolderInfo folder,
+            OpenContentModuleConfig module,
+            PortalSettings portalSettings,
+            IFolderManager folderManager,
+            string itemId)
+        {
+            if (folder == null || module == null || portalSettings == null || folderManager == null)
+                return false;
+
+            int portalId = portalSettings.PortalId;
+            int moduleId = module.DataModule.ModuleId;
+            if (moduleId <= 0 || portalId < 0)
+                return false;
+
+            if (folder.PortalID != portalId)
+                return false;
+
+            string path;
+            if (!TryNormalizeFolderPath(folder.FolderPath, out path))
+                return false;
+
+            var allowedUserPaths = GetAllowedUserFolderPaths(module, portalSettings, folderManager, itemId);
+            if (!IsAllowedUploadPath(path, moduleId, true, allowedUserPaths))
+                return false;
+
+            var folderInfo = folder as FolderInfo;
+            if (folderInfo == null)
+                return false;
+
+            return FolderPermissionController.CanAddFolder(folderInfo);
+        }
+
+        public static bool CanCreateSubFolder(IFolderManager folderManager, int portalId, string parentFolderPath)
+        {
+            if (folderManager == null || portalId < 0)
+                return false;
+
+            if (string.IsNullOrEmpty(parentFolderPath))
+                return true;
+
+            var parent = folderManager.GetFolder(portalId, parentFolderPath);
+            if (parent == null)
+                return false;
+
+            var folderInfo = parent as FolderInfo;
+            return folderInfo != null && FolderPermissionController.CanAddFolder(folderInfo);
         }
     }
 
