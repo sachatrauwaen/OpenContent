@@ -65,11 +65,10 @@ namespace Satrabel.OpenContent
         {
             var module = OpenContentModuleConfig.Create(ModuleConfiguration, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            return DnnPermissionsUtils.HasEditPermissions(
+            return DnnPermissionsUtils.HasModuleWideEditPermissions(
                 module,
                 manifest.GetEditRole(),
-                manifest.GetEditRoleAllItems(),
-                -1);
+                manifest.GetEditRoleAllItems());
         }
 
         private void DataBindGrid()

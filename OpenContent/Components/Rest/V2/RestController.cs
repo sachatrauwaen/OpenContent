@@ -313,6 +313,10 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                 //}
                 return Request.CreateResponse(HttpStatusCode.OK, "");
             }
+            catch (DataNotValidException ex)
+            {
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, ex.Message);
+            }
             catch (Exception exc)
             {
                 App.Services.Logger.Error(exc);
@@ -387,6 +391,10 @@ namespace Satrabel.OpenContent.Components.Rest.V2
 
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
+            catch (DataNotValidException ex)
+            {
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, ex.Message);
+            }
             catch (Exception exc)
             {
                 App.Services.Logger.Error(exc);
@@ -419,6 +427,10 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                 ds.Add(dsContext, OpenContentWriteUtils.ExtractItemPayload(value));
 
                 return Request.CreateResponse(HttpStatusCode.OK, "");
+            }
+            catch (DataNotValidException ex)
+            {
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, ex.Message);
             }
             catch (Exception exc)
             {

@@ -139,7 +139,8 @@ namespace Satrabel.OpenContent.Components
 
                 var manifest = module.Settings.Manifest;
                 //todo: can't we do some of these checks at the beginning of this method to fail faster?
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
+                bool isCreate = dsItem == null;
+                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid, isCreate))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -165,7 +166,7 @@ namespace Satrabel.OpenContent.Components
 
                 var manifest = module.Settings.Manifest;
                 //todo: can't we do some of these checks at the beginning of this method to fail faster?
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+                if (!DnnPermissionsUtils.HasModuleWideEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems()))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -204,7 +205,7 @@ namespace Satrabel.OpenContent.Components
 
                 var manifest = module.Settings.Manifest;
                 //todo: can't we do some of these checks at the beginning of this method to fail faster?
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+                if (!DnnPermissionsUtils.HasModuleWideEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems()))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -236,6 +237,10 @@ namespace Satrabel.OpenContent.Components
                 {
                     isValid = true
                 });
+            }
+            catch (DataNotValidException ex)
+            {
+                return ValidationFailure(ex);
             }
             catch (Exception exc)
             {
@@ -463,7 +468,7 @@ namespace Satrabel.OpenContent.Components
             var module = OpenContentModuleConfig.Create(moduleid, tabid, PortalSettings);
             if (module == null) throw new Exception($"Can not find ModuleInfo (tabid:{req.tabid}, moduleid:{req.moduleid})");
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasModuleWideEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems()))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
@@ -707,7 +712,8 @@ namespace Satrabel.OpenContent.Components
                 }
 
                 //todo: can't we do some of these checks at the beginning of this method to fail faster?
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
+                bool isCreate = dsItem == null;
+                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid, isCreate))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -759,6 +765,10 @@ namespace Satrabel.OpenContent.Components
                     isValid = true
                 });
             }
+            catch (DataNotValidException ex)
+            {
+                return ValidationFailure(ex);
+            }
             catch (Exception exc)
             {
                 App.Services.Logger.Error(exc);
@@ -775,11 +785,9 @@ namespace Satrabel.OpenContent.Components
             try
             {
                 var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                int createdByUserid = -1;
-                if (!DnnPermissionsUtils.HasEditPermissions(module, module.Settings.Manifest.GetEditRole(), module.Settings.Manifest.GetEditRoleAllItems(), createdByUserid))
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
+                var manifest = module.Settings.Manifest;
+                var editRole = manifest.GetEditRole();
+                var editRoleAllItems = manifest.GetEditRoleAllItems();
 
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
@@ -793,6 +801,16 @@ namespace Satrabel.OpenContent.Components
 
                 if (ids == null)
                     return Request.CreateResponse(HttpStatusCode.OK, new { isValid = true });
+
+                foreach (var id in ids)
+                {
+                    if (id == "-1") continue;
+                    var dsItem = ds.Get(dsContext, id);
+                    if (dsItem == null)
+                        return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                    if (!DnnPermissionsUtils.HasEditPermissions(module, editRole, editRoleAllItems, dsItem.CreatedByUserId))
+                        return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
 
                 int i = 1;
                 string errorOccured = "";
@@ -905,7 +923,8 @@ namespace Satrabel.OpenContent.Components
                 }
 
                 //todo: can't we do some of these checks at the beginning of this method to fail faster?
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
+                bool isCreate = dsItem == null;
+                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid, isCreate))
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
@@ -938,6 +957,10 @@ namespace Satrabel.OpenContent.Components
                         validMessage = ex.Message
                     });
                 }
+            }
+            catch (DataNotValidException ex)
+            {
+                return ValidationFailure(ex);
             }
             catch (Exception exc)
             {
@@ -1095,6 +1118,10 @@ namespace Satrabel.OpenContent.Components
                     isValid = true
                 });
             }
+            catch (DataNotValidException ex)
+            {
+                return ValidationFailure(ex);
+            }
             catch (Exception exc)
             {
                 App.Services.Logger.Error(exc);
@@ -1135,6 +1162,10 @@ namespace Satrabel.OpenContent.Components
                 {
                     isValid = true
                 });
+            }
+            catch (DataNotValidException ex)
+            {
+                return ValidationFailure(ex);
             }
             catch (Exception exc)
             {
@@ -1219,6 +1250,15 @@ namespace Satrabel.OpenContent.Components
                 App.Services.Logger.Error(exc);
                 return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
             }
+        }
+
+        private HttpResponseMessage ValidationFailure(DataNotValidException ex)
+        {
+            return Request.CreateResponse(HttpStatusCode.OK, new
+            {
+                isValid = false,
+                validMessage = ex.Message
+            });
         }
 
         private static bool IsValidBuilderKey(string key)

@@ -388,7 +388,7 @@ namespace Satrabel.OpenContent.Components
 
                         if (module.IsListMode())
                         {
-                            if (!DnnPermissionsUtils.HasEditPermissions(module, editRole, -1))
+                            if (!DnnPermissionsUtils.HasEditPermissions(module, editRole, module.Settings.Template.Manifest.GetEditRoleAllItems(), module.UserId, isCreate: true))
                             {
                                 App.Services.Logger.Warn($"Failed the HasEditPermissions() check");
                                 return Request.CreateResponse(HttpStatusCode.Unauthorized, "Failed the HasEditPermissions() check");

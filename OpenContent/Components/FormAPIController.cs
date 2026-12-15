@@ -101,7 +101,7 @@ namespace Satrabel.OpenContent.Components
             if (!FormSubmitGuard.TryGetFormContext(ActiveModule, out formDef, out formSettingsJson, out contextError))
                 return ErrorsResponse(contextError);
 
-            if (!FormSubmitGuard.TryAcquireRateLimit(PortalSettings.PortalId, ActiveModule.ModuleID, context.Request.UserHostAddress))
+            if (!FormSubmitGuard.TryAcquireRateLimit(PortalSettings.PortalId, ActiveModule.ModuleID, context.Request))
                 return ErrorsResponse("Too many submissions.");
 
             var form = req?.form;
@@ -129,7 +129,18 @@ namespace Satrabel.OpenContent.Components
 
             if (req?.form != null)
             {
-                req.form = OpenContentWriteUtils.SanitizeWithDefinition(req.form, formDef);
+                // the captcha answer is validated above and is not part of the stored form data
+                if (formDef["schema"]?["properties"]?["captcha"] == null)
+                    req.form.Remove("captcha");
+
+                try
+                {
+                    req.form = OpenContentWriteUtils.SanitizeWithDefinition(req.form, formDef);
+                }
+                catch (DataNotValidException ex)
+                {
+                    return ErrorsResponse(ex.Message);
+                }
                 data["form"] = req.form;
                 form = req.form;
             }

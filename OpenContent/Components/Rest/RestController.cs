@@ -305,6 +305,10 @@ namespace Satrabel.OpenContent.Components.Rest
 
                 return Request.CreateResponse(HttpStatusCode.OK, "");
             }
+            catch (DataNotValidException ex)
+            {
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, ex.Message);
+            }
             catch (Exception exc)
             {
                 App.Services.Logger.Error(exc);
@@ -380,6 +384,10 @@ namespace Satrabel.OpenContent.Components.Rest
 
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
+            catch (DataNotValidException ex)
+            {
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, ex.Message);
+            }
             catch (Exception exc)
             {
                 App.Services.Logger.Error(exc);
@@ -435,6 +443,10 @@ namespace Satrabel.OpenContent.Components.Rest
                 return Request.CreateResponse(HttpStatusCode.OK, res);
 
                 //return Request.CreateResponse(HttpStatusCode.OK, ""); 
+            }
+            catch (DataNotValidException ex)
+            {
+                return Request.CreateErrorResponse(HttpStatusCode.BadRequest, ex.Message);
             }
             catch (Exception exc)
             {

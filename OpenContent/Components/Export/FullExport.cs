@@ -1,4 +1,5 @@
-﻿using DotNetNuke.Common.Utilities;
+﻿using DotNetNuke.Common;
+using DotNetNuke.Common.Utilities;
 using DotNetNuke.Entities.Modules;
 using DotNetNuke.Entities.Portals;
 using DotNetNuke.Services.FileSystem;
@@ -98,10 +99,10 @@ namespace Satrabel.OpenContent.Components.Export
 
             // zip all
             string allStartPath = ModuleExportDirectory;
-            string allZipPath = ExportDirectory + Path.GetFileName(module.Settings.Template.Key.Folder) + "-" + PortalId + "-" + TabId + "-" + ModuleId + "-" + DateTime.Now.ToString("yyyy_MM_dd_HH_mm") + ".zip";
+            string allZipPath = ExportDirectory + Path.GetFileName(module.Settings.Template.Key.Folder) + "-" + PortalId + "-" + TabId + "-" + ModuleId + "-" + DateTime.Now.ToString("yyyy_MM_dd_HH_mm") + ".zip" + Globals.glbProtectedExtension;
             if (File.Exists(allZipPath)) File.Delete(allZipPath);
             ZipFile.CreateFromDirectory(allStartPath, allZipPath);
-            //Directory.Delete(ModuleExportDirectory, true);
+            Directory.Delete(ModuleExportDirectory, true);
             return allZipPath;
         }
 

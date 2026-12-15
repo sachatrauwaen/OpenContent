@@ -18,6 +18,7 @@ using System.Web.Http;
 using DotNetNuke.Web.Api;
 using System.IO;
 using DotNetNuke.Security;
+using DotNetNuke.Security.Permissions;
 using DotNetNuke.Entities.Tabs;
 using DotNetNuke.Common;
 using DotNetNuke.Services.FileSystem;
@@ -39,6 +40,7 @@ namespace Satrabel.OpenContent.Components
     public class DnnEntitiesAPIController : DnnApiController
     {
         private static readonly ILogAdapter Logger = App.Services.CreateLogger(typeof(DnnEntitiesAPIController));
+        private static readonly TimeSpan FilterRegexMatchTimeout = TimeSpan.FromMilliseconds(100);
 
         [ValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Edit)]
@@ -166,7 +168,7 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasEditPermissionsForItemContext(module, PortalSettings, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), itemId))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
@@ -231,7 +233,7 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasModuleWideEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems()))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
@@ -257,10 +259,10 @@ namespace Satrabel.OpenContent.Components
                 {
                     files = files.Where(f => f.FileName.ToLower().Contains(q.ToLower()));
                 }
-                if (!string.IsNullOrEmpty(filter))
+                Regex filterRx;
+                if (TryCreateFilterRegex(filter, out filterRx))
                 {
-                    var rx = new Regex(filter, RegexOptions.IgnoreCase);
-                    files = files.Where(f => rx.IsMatch(f.FileName));
+                    files = files.Where(f => FilterRegexIsMatch(filterRx, f.FileName));
                 }
                 int folderLength = portalFolder.FolderPath?.Length ?? 0;
                 var res = files.Select(f => new { value = f.FileId.ToString(), url = fileManager.GetUrl(f), text = f.Folder.Substring(folderLength).TrimStart('/') + f.FileName /*+ (string.IsNullOrEmpty(f.Folder) ? "" : " (" + f.Folder.Trim('/') + ")")*/ });
@@ -280,7 +282,7 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasEditPermissionsForItemContext(module, PortalSettings, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), itemId))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
@@ -314,10 +316,10 @@ namespace Satrabel.OpenContent.Components
                 {
                     files = files.Where(f => f.FileName.ToLower().Contains(q.ToLower()));
                 }
-                if (!string.IsNullOrEmpty(filter))
+                Regex filterRx;
+                if (TryCreateFilterRegex(filter, out filterRx))
                 {
-                    var rx = new Regex(filter, RegexOptions.IgnoreCase);
-                    files = files.Where(f => rx.IsMatch(f.FileName));
+                    files = files.Where(f => FilterRegexIsMatch(filterRx, f.FileName));
                 }
                 int folderLength = portalFolder.FolderPath?.Length ?? 0;
                 var res = files.Select(f => new
@@ -343,7 +345,7 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasModuleWideEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems()))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
@@ -374,10 +376,10 @@ namespace Satrabel.OpenContent.Components
                 {
                     files = files.Where(f => f.FileName.ToLower().Contains(q.ToLower()));
                 }
-                if (!string.IsNullOrEmpty(filter))
+                Regex filterRx;
+                if (TryCreateFilterRegex(filter, out filterRx))
                 {
-                    var rx = new Regex(filter, RegexOptions.IgnoreCase);
-                    files = files.Where(f => rx.IsMatch(f.FileName));
+                    files = files.Where(f => FilterRegexIsMatch(filterRx, f.FileName));
                 }
                 int total = files.Count();
                 if (pageIndex > 0 && pageSize > 0)
@@ -422,10 +424,10 @@ namespace Satrabel.OpenContent.Components
                     {
                         folders = folders.Where(f => f.FolderName.ToLower().Contains(q.ToLower()));
                     }
-                    if (!string.IsNullOrEmpty(filter))
+                    Regex filterRx;
+                    if (TryCreateFilterRegex(filter, out filterRx))
                     {
-                        var rx = new Regex(filter, RegexOptions.IgnoreCase);
-                        folders = folders.Where(f => rx.IsMatch(f.FolderName));
+                        folders = folders.Where(f => FilterRegexIsMatch(filterRx, f.FolderName));
                     }
                 }
                 int folderLength = (d == null) ? 0 : d.Length;
@@ -450,6 +452,60 @@ namespace Satrabel.OpenContent.Components
                 folders.AddRange(GetFolders(folderManager, item));
             }
             return folders;
+        }
+
+        private bool TryGetViewableFile(int fileId, out IFileInfo file)
+        {
+            file = null;
+            if (fileId <= 0)
+                return false;
+
+            var fileManager = FileManager.Instance;
+            file = fileManager.GetFile(fileId);
+            if (file == null || file.PortalId != PortalSettings.PortalId)
+                return false;
+
+            var folder = FolderManager.Instance.GetFolder(file.FolderId);
+            if (folder == null || folder.PortalID != PortalSettings.PortalId)
+                return false;
+
+            var folderInfo = folder as FolderInfo;
+            if (folderInfo == null || !FolderPermissionController.CanViewFolder(folderInfo))
+                return false;
+
+            return true;
+        }
+
+        private static bool TryCreateFilterRegex(string filter, out Regex regex)
+        {
+            regex = null;
+            if (string.IsNullOrEmpty(filter))
+                return false;
+
+            try
+            {
+                regex = new Regex(filter, RegexOptions.IgnoreCase, FilterRegexMatchTimeout);
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        private static bool FilterRegexIsMatch(Regex regex, string input)
+        {
+            if (regex == null || input == null)
+                return false;
+
+            try
+            {
+                return regex.IsMatch(input);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                return false;
+            }
         }
 
         [ValidateAntiForgeryToken]
@@ -538,9 +594,13 @@ namespace Satrabel.OpenContent.Components
         {
             try
             {
-                var fileManager = FileManager.Instance;
-                IFileInfo File = fileManager.GetFile(fileid);
-                return Request.CreateResponse(HttpStatusCode.OK, fileManager.GetUrl(File));
+                IFileInfo file;
+                if (!TryGetViewableFile(fileid, out file))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+
+                return Request.CreateResponse(HttpStatusCode.OK, FileManager.Instance.GetUrl(file));
             }
             catch (Exception exc)
             {
@@ -556,8 +616,13 @@ namespace Satrabel.OpenContent.Components
         {
             try
             {
+                IFileInfo f;
+                if (!TryGetViewableFile(fileid, out f))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+
                 var fileManager = FileManager.Instance;
-                IFileInfo f = fileManager.GetFile(fileid);
                 int folderLength = folder == null ? 0 : folder.Length;
                 return Request.CreateResponse(HttpStatusCode.OK, new
                 {
@@ -581,7 +646,7 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasModuleWideEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems()))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
@@ -614,15 +679,19 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), module.UserId, isCreate: true))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
 
-            //var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             FilesStatus fs = null;
             try
             {
+                if (cropData?.crop == null)
+                {
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop data.");
+                }
+
                 var res = new CropResizeResultDTO()
                 {
                     crop = new CropDTO()
@@ -635,89 +704,130 @@ namespace Satrabel.OpenContent.Components
                 };
                 var folderManager = FolderManager.Instance;
                 var fileManager = FileManager.Instance;
-                string rawImageUrl = cropData.url;
-                if (rawImageUrl.IndexOf('?') > 0)
+                int moduleId = module.DataModule.ModuleId;
+                var file = ResolveCropSourceFile(fileManager, cropData.url);
+                if (file == null)
                 {
-                    rawImageUrl = rawImageUrl.Substring(0, rawImageUrl.IndexOf('?'));
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid image.");
                 }
-                rawImageUrl = rawImageUrl.Replace(PortalSettings.HomeDirectory, "");
-                var file = fileManager.GetFile(ActiveModule.PortalID, rawImageUrl);
-                string cropfolder = "OpenContent/Cropped/" + module.DataModule.ModuleId;
+
+                bool sourceIsSecure;
+                IFolderInfo sourceFolder;
+                if (!OpenContentUploadPathUtils.TryAuthorizeCropSource(file, module, PortalSettings, folderManager, null, out sourceFolder, out sourceIsSecure))
+                {
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+
+                string cropfolder = OpenContentUploadPathUtils.GetDefaultUploadFolder(moduleId, sourceIsSecure, UploadFolderKind.Cropped);
                 var safeItemKey = OpenContentUploadPathUtils.SanitizeItemKey(cropData.itemKey);
                 if (!string.IsNullOrEmpty(safeItemKey))
                 {
                     cropfolder += "/" + safeItemKey;
                 }
                 cropfolder = OpenContentUploadPathUtils.ResolveCropFolderOverride(module, cropData.cropfolder, cropfolder);
-                if (!OpenContentUploadPathUtils.IsAllowedUploadPath(cropfolder, module.DataModule.ModuleId, allowUserFolderPaths: false))
+                cropfolder = OpenContentUploadPathUtils.EnsureSecureCropDestinationPath(
+                    cropfolder,
+                    moduleId,
+                    sourceIsSecure,
+                    OpenContentUploadPathUtils.GetDefaultUploadFolder(moduleId, true, UploadFolderKind.Cropped));
+                if (!OpenContentUploadPathUtils.IsAllowedUploadPath(cropfolder, moduleId, allowUserFolderPaths: false))
                 {
                     return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop folder.");
                 }
 
-                var userFolder = folderManager.GetFolder(PortalSettings.PortalId, cropfolder);
+                var userFolder = OpenContentUploadPathUtils.GetOrCreateModuleUploadFolder(
+                    folderManager,
+                    PortalSettings.PortalId,
+                    cropfolder,
+                    sourceIsSecure,
+                    module,
+                    PortalSettings,
+                    null);
                 if (userFolder == null)
                 {
-                    userFolder = folderManager.AddFolder(PortalSettings.PortalId, cropfolder);
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop folder.");
                 }
+
                 string newFilename = Path.GetFileNameWithoutExtension(file.FileName) + "-" + cropData.id + Path.GetExtension(file.FileName);
-                if (file != null)
+                bool centerCrop = cropData.crop.x < 0 && cropData.crop.y < 0;
+                int? resizeWidth = cropData.resize != null ? (int?)cropData.resize.width : null;
+                int? resizeHeight = cropData.resize != null ? (int?)cropData.resize.height : null;
+
+                using (var image = Image.FromFile(file.PhysicalPath))
                 {
-                    //var folder = folderManager.GetFolder(file.FolderId);
-                    var image = Image.FromFile(file.PhysicalPath);
-                    Image imageCropped;
-                    //int x = cropData.crop.x;
-                    //int y = cropData.crop.y;
-                    if (cropData.crop.x < 0 && cropData.crop.y < 0) // center
+                    string dimensionError;
+                    int outWidth;
+                    int outHeight;
+                    if (!OpenContentUploadPathUtils.TryValidateCropOutputDimensions(
+                            image.Width,
+                            image.Height,
+                            cropData.crop.x,
+                            cropData.crop.y,
+                            cropData.crop.width,
+                            cropData.crop.height,
+                            resizeWidth,
+                            resizeHeight,
+                            centerCrop,
+                            out outWidth,
+                            out outHeight,
+                            out dimensionError))
                     {
-                        int left = 0;
-                        int top = 0;
-                        int width = 0;
-                        int height = 0;
-                        imageCropped = ImageHelper.SaveCroppedImage(image, cropData.crop.width, cropData.crop.height, out left, out top, out width, out height);
-                        res.crop.x = left;
-                        res.crop.y = top;
-                        res.crop.width = width;
-                        res.crop.height = height;
+                        return Request.CreateResponse(HttpStatusCode.BadRequest, dimensionError);
                     }
-                    else
+
+                    Image imageCropped = null;
+                    try
                     {
-                        imageCropped = ImageHelper.Crop(image, cropData.crop.x, cropData.crop.y, cropData.crop.width, cropData.crop.height);
-                        if (cropData.resize != null && cropData.resize.width > 0 && cropData.resize.height > 0)
+                        if (centerCrop)
                         {
-                            imageCropped = ImageHelper.Resize(imageCropped, cropData.resize.width, cropData.resize.height);
+                            int left = 0;
+                            int top = 0;
+                            int width = 0;
+                            int height = 0;
+                            imageCropped = ImageHelper.SaveCroppedImage(image, cropData.crop.width, cropData.crop.height, out left, out top, out width, out height);
+                            res.crop.x = left;
+                            res.crop.y = top;
+                            res.crop.width = width;
+                            res.crop.height = height;
+                        }
+                        else
+                        {
+                            imageCropped = ImageHelper.Crop(image, cropData.crop.x, cropData.crop.y, cropData.crop.width, cropData.crop.height);
+                            if (cropData.resize != null && cropData.resize.width > 0 && cropData.resize.height > 0)
+                            {
+                                var resized = ImageHelper.Resize(imageCropped, cropData.resize.width, cropData.resize.height);
+                                DisposeCroppedImageIfNotSource(image, imageCropped);
+                                imageCropped = resized;
+                            }
+                        }
+
+                        var imgFormat = GetCropImageFormat(file);
+                        using (var content = new MemoryStream())
+                        {
+                            imageCropped.Save(content, imgFormat);
+                            content.Position = 0;
+                            var newFile = fileManager.AddFile(userFolder, newFilename, content, true);
+                            fs = new FilesStatus()
+                            {
+                                success = true,
+                                name = newFile.FileName,
+                                extension = newFile.Extension,
+                                type = newFile.ContentType,
+                                size = newFile.Size,
+                                progress = "1.0",
+                                url = FileManager.Instance.GetUrl(newFile),
+                                message = "success",
+                                id = newFile.FileId,
+                            };
+                            res.url = fs.url.RemoveCachebuster();
                         }
                     }
-                    Stream content = new MemoryStream();
-                    ImageFormat imgFormat = ImageFormat.Bmp;
-                    if (file.Extension.ToLowerInvariant() == "png")
+                    finally
                     {
-                        imgFormat = ImageFormat.Png;
+                        DisposeCroppedImageIfNotSource(image, imageCropped);
                     }
-                    else if (file.Extension.ToLowerInvariant() == "gif")
-                    {
-                        imgFormat = ImageFormat.Gif;
-                    }
-                    else if (file.Extension.ToLowerInvariant() == "jpg" || file.Extension.ToLowerInvariant() == "jpeg")
-                    {
-                        imgFormat = ImageFormat.Jpeg;
-                    }
-                    imageCropped.Save(content, imgFormat);
-                    var newFile = fileManager.AddFile(userFolder, newFilename, content, true);
-                    fs = new FilesStatus()
-                    {
-                        success = true,
-                        name = newFile.FileName,
-                        extension = newFile.Extension,
-                        type = newFile.ContentType,
-                        size = newFile.Size,
-                        progress = "1.0",
-                        url = FileManager.Instance.GetUrl(newFile),
-                        //thumbnail_url = fileIcon,
-                        message = "success",
-                        id = newFile.FileId,
-                    };
-                    res.url = fs.url.RemoveCachebuster();
                 }
+
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
             catch (Exception exc)
@@ -734,51 +844,123 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var manifest = module.Settings.Template.Manifest;
-            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), module.UserId, isCreate: true))
             {
                 return Request.CreateResponse(HttpStatusCode.Unauthorized);
             }
-            //var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+
             try
             {
+                if (cropData?.croppers == null || cropData.croppers.Count == 0)
+                {
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "No croppers specified.");
+                }
+
+                if (cropData.croppers.Count > OpenContentUploadPathUtils.MaxCroppersPerRequest)
+                {
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Too many croppers in request.");
+                }
+
                 var res = new CroppersResultDTO();
                 var folderManager = FolderManager.Instance;
                 var fileManager = FileManager.Instance;
-                string rawImageUrl = cropData.url;
-                if (rawImageUrl.IndexOf('?') > 0)
+                int moduleId = module.DataModule.ModuleId;
+                var file = ResolveCropSourceFile(fileManager, cropData.url);
+                if (file == null)
                 {
-                    rawImageUrl = rawImageUrl.Substring(0, rawImageUrl.IndexOf('?'));
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid image.");
                 }
-                rawImageUrl = rawImageUrl.Replace(PortalSettings.HomeDirectory, "");
-                var file = fileManager.GetFile(ActiveModule.PortalID, rawImageUrl);
-                if (file != null)
+
+                bool sourceIsSecure;
+                IFolderInfo sourceFolder;
+                if (!OpenContentUploadPathUtils.TryAuthorizeCropSource(file, module, PortalSettings, folderManager, null, out sourceFolder, out sourceIsSecure))
                 {
-                    string cropfolder = "OpenContent/Files/" + module.DataModule.ModuleId;
-                    cropfolder = OpenContentUploadPathUtils.ResolveCropFolderOverride(module, cropData.cropfolder, cropfolder);
-                    if (!OpenContentUploadPathUtils.IsAllowedUploadPath(cropfolder, module.DataModule.ModuleId, allowUserFolderPaths: false))
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+                }
+
+                string cropfolder = OpenContentUploadPathUtils.GetDefaultUploadFolder(moduleId, sourceIsSecure, UploadFolderKind.ModuleFiles);
+                cropfolder = OpenContentUploadPathUtils.ResolveCropFolderOverride(module, cropData.cropfolder, cropfolder);
+                cropfolder = OpenContentUploadPathUtils.EnsureSecureCropDestinationPath(
+                    cropfolder,
+                    moduleId,
+                    sourceIsSecure,
+                    OpenContentUploadPathUtils.GetDefaultUploadFolder(moduleId, true, UploadFolderKind.ModuleFiles));
+                if (!OpenContentUploadPathUtils.IsAllowedUploadPath(cropfolder, moduleId, allowUserFolderPaths: false))
+                {
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop folder.");
+                }
+
+                var userFolder = OpenContentUploadPathUtils.GetOrCreateModuleUploadFolder(
+                    folderManager,
+                    PortalSettings.PortalId,
+                    cropfolder,
+                    sourceIsSecure,
+                    module,
+                    PortalSettings,
+                    null);
+                if (userFolder == null)
+                {
+                    return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop folder.");
+                }
+
+                using (var image = Image.FromFile(file.PhysicalPath))
+                {
+                    foreach (var cropper in cropData.croppers)
                     {
-                        return Request.CreateResponse(HttpStatusCode.BadRequest, "Invalid crop folder.");
+                        string key = cropper.Key;
+                        var resizeInfo = cropper.Value;
+                        CropDTO cropInfo = null;
+                        if (cropData.cropdata != null && cropData.cropdata.ContainsKey(key))
+                        {
+                            cropInfo = cropData.cropdata[key].cropper;
+                        }
+
+                        bool centerCrop = cropInfo == null || cropInfo.x < 0 || cropInfo.y < 0;
+                        int cropX = cropInfo?.x ?? -1;
+                        int cropY = cropInfo?.y ?? -1;
+                        int cropWidth = cropInfo?.width ?? resizeInfo.width;
+                        int cropHeight = cropInfo?.height ?? resizeInfo.height;
+                        string dimensionError;
+                        int outWidth;
+                        int outHeight;
+                        if (!OpenContentUploadPathUtils.TryValidateCropOutputDimensions(
+                                image.Width,
+                                image.Height,
+                                cropX,
+                                cropY,
+                                cropWidth,
+                                cropHeight,
+                                resizeInfo?.width,
+                                resizeInfo?.height,
+                                centerCrop,
+                                out outWidth,
+                                out outHeight,
+                                out dimensionError))
+                        {
+                            return Request.CreateResponse(HttpStatusCode.BadRequest, dimensionError);
+                        }
                     }
 
-                    var userFolder = folderManager.GetFolder(PortalSettings.PortalId, cropfolder);
-                    if (userFolder == null)
-                    {
-                        userFolder = folderManager.AddFolder(PortalSettings.PortalId, cropfolder);
-                    }
                     foreach (var cropper in cropData.croppers)
                     {
                         string key = cropper.Key;
                         string newFilename = Path.GetFileNameWithoutExtension(file.FileName) + "-" + key + Path.GetExtension(file.FileName);
                         var resizeInfo = cropper.Value;
                         CropDTO cropInfo = null;
-                        if (cropData.cropdata.ContainsKey(key))
+                        if (cropData.cropdata != null && cropData.cropdata.ContainsKey(key))
                         {
                             cropInfo = cropData.cropdata[key].cropper;
                         }
-                        var cropResult = CropFile(file, newFilename, cropInfo, resizeInfo, userFolder);
+                        var cropResult = CropFile(image, file, newFilename, cropInfo, resizeInfo, userFolder);
+                        if (cropResult == null)
+                        {
+                            return Request.CreateResponse(HttpStatusCode.BadRequest, "Crop failed.");
+                        }
+
                         res.cropdata.Add(key, cropResult);
                     }
                 }
+
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
             catch (Exception exc)
@@ -787,46 +969,23 @@ namespace Satrabel.OpenContent.Components
                 return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
             }
         }
-        private CropResizeResultDTO CropFile(IFileInfo file, string newFilename, CropDTO crop, ResizeDTO resize, IFolderInfo userFolder)
+
+        private IFileInfo ResolveCropSourceFile(IFileManager fileManager, string imageUrl)
         {
-            var cropresult = new CropResizeResultDTO();
-            if (crop != null)
-            {
-                cropresult.crop = crop;
-            }
-            else
-            {
-                cropresult.crop = new CropDTO();
-            }
+            if (fileManager == null || string.IsNullOrEmpty(imageUrl))
+                return null;
 
-            var folderManager = FolderManager.Instance;
-            var fileManager = FileManager.Instance;
-
-            var folder = folderManager.GetFolder(file.FolderId);
-            var image = Image.FromFile(file.PhysicalPath);
-            Image imageCropped = null;
-            if (crop == null || crop.x < 0 || crop.y < 0) // center
+            string rawImageUrl = imageUrl;
+            if (rawImageUrl.IndexOf('?') > 0)
             {
-                int left = 0;
-                int top = 0;
-                int width = 0;
-                int height = 0;
-                imageCropped = ImageHelper.SaveCroppedImage(image, resize.width, resize.height, out left, out top, out width, out height);
-                cropresult.crop.x = left;
-                cropresult.crop.y = top;
-                cropresult.crop.width = width;
-                cropresult.crop.height = height;
+                rawImageUrl = rawImageUrl.Substring(0, rawImageUrl.IndexOf('?'));
+            }
+            rawImageUrl = rawImageUrl.Replace(PortalSettings.HomeDirectory, "");
+            return fileManager.GetFile(ActiveModule.PortalID, rawImageUrl);
+        }
 
-            }
-            else if (crop.width > 0 && crop.width > 0)
-            {
-                imageCropped = ImageHelper.Crop(image, crop.x, crop.y, crop.width, crop.height);
-                if (resize != null && resize.width > 0 && resize.height > 0)
-                {
-                    imageCropped = ImageHelper.Resize(imageCropped, resize.width, resize.height);
-                }
-            }
-            Stream content = new MemoryStream();
+        private static ImageFormat GetCropImageFormat(IFileInfo file)
+        {
             ImageFormat imgFormat = ImageFormat.Bmp;
             if (file.Extension.ToLowerInvariant() == "png")
             {
@@ -840,14 +999,76 @@ namespace Satrabel.OpenContent.Components
             {
                 imgFormat = ImageFormat.Jpeg;
             }
-            if (imageCropped != null)
+
+            return imgFormat;
+        }
+
+        private static void DisposeCroppedImageIfNotSource(Image source, Image imageCropped)
+        {
+            if (imageCropped != null && !ReferenceEquals(imageCropped, source))
             {
-                imageCropped.Save(content, imgFormat);
-                var newFile = fileManager.AddFile(userFolder, newFilename, content, true);
-                cropresult.url = newFile.ToUrl();
-                return cropresult;
+                imageCropped.Dispose();
             }
-            return null;
+        }
+
+        private CropResizeResultDTO CropFile(Image source, IFileInfo file, string newFilename, CropDTO crop, ResizeDTO resize, IFolderInfo userFolder)
+        {
+            var cropresult = new CropResizeResultDTO();
+            if (crop != null)
+            {
+                cropresult.crop = crop;
+            }
+            else
+            {
+                cropresult.crop = new CropDTO();
+            }
+
+            var fileManager = FileManager.Instance;
+            Image imageCropped = null;
+            try
+            {
+                if (crop == null || crop.x < 0 || crop.y < 0)
+                {
+                    int left = 0;
+                    int top = 0;
+                    int width = 0;
+                    int height = 0;
+                    imageCropped = ImageHelper.SaveCroppedImage(source, resize.width, resize.height, out left, out top, out width, out height);
+                    cropresult.crop.x = left;
+                    cropresult.crop.y = top;
+                    cropresult.crop.width = width;
+                    cropresult.crop.height = height;
+                }
+                else if (crop.width > 0 && crop.height > 0)
+                {
+                    imageCropped = ImageHelper.Crop(source, crop.x, crop.y, crop.width, crop.height);
+                    if (resize != null && resize.width > 0 && resize.height > 0)
+                    {
+                        var resized = ImageHelper.Resize(imageCropped, resize.width, resize.height);
+                        DisposeCroppedImageIfNotSource(source, imageCropped);
+                        imageCropped = resized;
+                    }
+                }
+
+                if (imageCropped == null)
+                {
+                    return null;
+                }
+
+                var imgFormat = GetCropImageFormat(file);
+                using (var content = new MemoryStream())
+                {
+                    imageCropped.Save(content, imgFormat);
+                    content.Position = 0;
+                    var newFile = fileManager.AddFile(userFolder, newFilename, content, true);
+                    cropresult.url = newFile.ToUrl();
+                    return cropresult;
+                }
+            }
+            finally
+            {
+                DisposeCroppedImageIfNotSource(source, imageCropped);
+            }
         }
 
 

@@ -362,7 +362,7 @@ namespace Satrabel.OpenContent.Components.Datasource
         {
             if (action == "FormSubmit")
             {
-                var moduleInfo = ModuleController.Instance.GetModule(GetModuleId(context), context.PortalId, true);
+                var moduleInfo = ModuleController.Instance.GetModule(GetModuleId(context), context.TabId, true);
                 string jsonFormSettings = moduleInfo?.ModuleSettings["formsettings"] as string;
                 var payload = data as JObject;
                 if (!string.IsNullOrEmpty(jsonFormSettings))

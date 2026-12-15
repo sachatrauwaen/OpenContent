@@ -60,9 +60,9 @@ namespace Satrabel.OpenContent.Components.Dnn
             return blnHasModuleViewPermissions;
         }
 
-        public static bool HasEditPermissions(OpenContentModuleConfig ocModuleConfig, string editrole, bool editroleAllItems, int createdByUserId)
+        public static bool HasEditPermissions(OpenContentModuleConfig ocModuleConfig, string editrole, bool editroleAllItems, int createdByUserId, bool isCreate = false)
         {
-            bool editRole = HasEditRole(ocModuleConfig, editrole, editroleAllItems, createdByUserId);
+            bool editRole = HasEditRole(ocModuleConfig, editrole, editroleAllItems, createdByUserId, isCreate);
             bool viewEdit = ocModuleConfig.ViewModule.HasEditRightsOnModule();
             if (!viewEdit && !editRole)
                 return false;
@@ -70,6 +70,36 @@ namespace Satrabel.OpenContent.Components.Dnn
                 return true;
             bool dataEdit = ocModuleConfig.DataModule.HasEditRightsOnModule();
             return dataEdit || editRole;
+        }
+
+        /// <summary>
+        /// Edit permission for module-scoped data (additional data, cross-item lookups) — not per-item ownership.
+        /// </summary>
+        public static bool HasModuleWideEditPermissions(OpenContentModuleConfig ocModuleConfig, string editrole, bool editroleAllItems)
+        {
+            bool viewEdit = ocModuleConfig.ViewModule.HasEditRightsOnModule();
+            bool roleModuleWide = HasEditRoleForModuleScope(ocModuleConfig, editrole, editroleAllItems);
+            if (!viewEdit && !roleModuleWide)
+                return false;
+            if (!ocModuleConfig.Settings.IsOtherModule)
+                return true;
+            bool dataEdit = ocModuleConfig.DataModule.HasEditRightsOnModule();
+            return dataEdit || roleModuleWide;
+        }
+
+        /// <summary>
+        /// Edit permission when an optional list item id is supplied (upload, file browse).
+        /// </summary>
+        public static bool HasEditPermissionsForItemContext(
+            OpenContentModuleConfig ocModuleConfig,
+            PortalSettings portalSettings,
+            string editrole,
+            bool editroleAllItems,
+            string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId) || itemId == "-1")
+                return HasEditPermissions(ocModuleConfig, editrole, editroleAllItems, ocModuleConfig.UserId, isCreate: true);
+            return OpenContentUploadPathUtils.TryGetAuthorizedItemOwnerUserId(ocModuleConfig, portalSettings, itemId).HasValue;
         }
 
         /// <summary>
@@ -93,12 +123,19 @@ namespace Satrabel.OpenContent.Components.Dnn
             return blnHasModuleEditPermissions;
         }
 
-        public static bool HasEditRole(OpenContentModuleConfig ocModuleConfig, string editrole, bool editroleAllItems, int createdByUserId)
+        public static bool HasEditRole(OpenContentModuleConfig ocModuleConfig, string editrole, bool editroleAllItems, int createdByUserId, bool isCreate = false)
         {
             if (String.IsNullOrEmpty(editrole)) return false;
             if (editrole.ToLower() == "all") return true;
-            if (ocModuleConfig.IsInRole(editrole) && (editroleAllItems || createdByUserId == -1 || createdByUserId == ocModuleConfig.UserId)) return true;
+            if (ocModuleConfig.IsInRole(editrole) && (editroleAllItems || isCreate || createdByUserId == ocModuleConfig.UserId)) return true;
             return false;
+        }
+
+        private static bool HasEditRoleForModuleScope(OpenContentModuleConfig ocModuleConfig, string editrole, bool editroleAllItems)
+        {
+            if (String.IsNullOrEmpty(editrole)) return false;
+            if (editrole.ToLower() == "all") return true;
+            return ocModuleConfig.IsInRole(editrole) && editroleAllItems;
         }
 
         public static bool CheckIfEditable(this OpenContentModuleInfo dataModule, OpenContentModuleConfig ocModuleConfig)
