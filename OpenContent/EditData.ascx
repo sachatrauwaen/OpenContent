@@ -44,7 +44,7 @@
             </li>
         </asp:PlaceHolder>
         <li>
-            <asp:HyperLink ID="cmdRestApi" resourcekey="cmdRestApi" runat="server" CssClass="dnnSecondaryAction" CausesValidation="False" Target="_blank" />
+            
         </li>
         <li>
             <asp:LinkButton ID="cmdSaveDefault" resourcekey="cmdSaveDefault" runat="server" CssClass="dnnSecondaryAction" />

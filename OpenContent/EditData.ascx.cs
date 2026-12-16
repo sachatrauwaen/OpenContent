@@ -45,8 +45,7 @@ namespace Satrabel.OpenContent
             cmdSaveDefault.Click += cmdSaveDefault_Click;
             cmdSaveClose.Click += cmdSaveClose_Click;
             cmdCancel.Click += cmdCancel_Click;
-            cmdImport.Click += cmdImport_Click;
-            cmdRestApi.NavigateUrl = Globals.NavigateURL("Swagger", "mid=" + ModuleContext.ModuleId) + "?popUp=true";
+            cmdImport.Click += cmdImport_Click;            
             //ServicesFramework.Instance.RequestAjaxScriptSupport();
             //ServicesFramework.Instance.RequestAjaxAntiForgerySupport();
             sourceList.SelectedIndexChanged += sourceList_SelectedIndexChanged;
@@ -136,7 +135,6 @@ namespace Satrabel.OpenContent
                         if (template != null && template.IsListTemplate)
                         {
                             ddlVersions.Visible = false;
-                            cmdRestApi.Visible = true;
                             string itemId = Request.QueryString["id"];
                             if (!string.IsNullOrEmpty(itemId))
                             {
@@ -176,7 +174,6 @@ namespace Satrabel.OpenContent
                         else
                         {
                             ddlVersions.Visible = true;
-                            cmdRestApi.Visible = false;
                             dsContext.Single = true;
                             var dsItem = ds.Get(dsContext, null);
                             if (dsItem != null)
