@@ -17,8 +17,6 @@ using Satrabel.OpenContent.Components.Logging;
 using Newtonsoft.Json.Linq;
 using System.Text.RegularExpressions;
 using DotNetNuke.Common.Utilities;
-using Satrabel.OpenContent.Components.Rest.Swagger;
-using System.Net.Http;
 using Satrabel.OpenContent.Components.Render;
 
 namespace Satrabel.OpenContent.Components.Handlebars

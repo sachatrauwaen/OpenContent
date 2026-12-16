@@ -32,7 +32,6 @@ namespace Satrabel.OpenContent.Components
                     "Satrabel.OpenContent.Components",
                     "Satrabel.OpenContent.Components.JpList",
                     "Satrabel.OpenContent.Components.Rss",
-                    "Satrabel.OpenContent.Components.Rest.Swagger",
                     "Satrabel.OpenContent.Components.Export",}
                 );
 

@@ -963,7 +963,7 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateSettings(JObject json)
@@ -1011,7 +1011,7 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateQuerySettings(JObject json)
@@ -1039,7 +1039,7 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateBuilder(JObject json)

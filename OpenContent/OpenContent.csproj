@@ -334,29 +334,6 @@
     <Compile Include="Components\Rest\RestRule.cs" />
     <Compile Include="Components\Rest\RestSelect.cs" />
     <Compile Include="Components\Rest\RestSort.cs" />
-    <Compile Include="Components\Rest\Swagger\CamelCaseExceptDictionaryResolver.cs" />
-    <Compile Include="Components\Rest\Swagger\CollectionFormat.cs" />
-    <Compile Include="Components\Rest\Swagger\Contact.cs" />
-    <Compile Include="Components\Rest\Swagger\ExternalDoc.cs" />
-    <Compile Include="Components\Rest\Swagger\Info.cs" />
-    <Compile Include="Components\Rest\Swagger\ItemsObject.cs" />
-    <Compile Include="Components\Rest\Swagger\License.cs" />
-    <Compile Include="Components\Rest\Swagger\Location.cs" />
-    <Compile Include="Components\Rest\Swagger\OAuth2Flow.cs" />
-    <Compile Include="Components\Rest\Swagger\Operation.cs" />
-    <Compile Include="Components\Rest\Swagger\Parameter.cs" />
-    <Compile Include="Components\Rest\Swagger\PathItem.cs" />
-    <Compile Include="Components\Rest\Swagger\Protocol.cs" />
-    <Compile Include="Components\Rest\Swagger\Response.cs" />
-    <Compile Include="Components\Rest\Swagger\SchemaObject.cs" />
-    <Compile Include="Components\Rest\Swagger\SchemaType.cs" />
-    <Compile Include="Components\Rest\Swagger\SecurityDefinition.cs" />
-    <Compile Include="Components\Rest\Swagger\SecurityRequirement.cs" />
-    <Compile Include="Components\Rest\Swagger\SecuritySchemeType.cs" />
-    <Compile Include="Components\Rest\Swagger\SwaggerController.cs" />
-    <Compile Include="Components\Rest\Swagger\SwaggerRoot.cs" />
-    <Compile Include="Components\Rest\Swagger\SwaggerSecurityScheme.cs" />
-    <Compile Include="Components\Rest\Swagger\Tag.cs" />
     <Compile Include="Components\Rss\RssApiController.cs" />
     <Compile Include="Components\TemplateHelpers\Images\ImageUriFactory.cs" />
     <Compile Include="Components\TemplateHelpers\OpenGraph.cs" />
@@ -945,13 +922,6 @@
     <Compile Include="RenderModule.ascx.designer.cs">
       <DependentUpon>RenderModule.ascx</DependentUpon>
     </Compile>
-    <Compile Include="Swagger.ascx.cs">
-      <DependentUpon>Swagger.ascx</DependentUpon>
-      <SubType>ASPXCodeBehind</SubType>
-    </Compile>
-    <Compile Include="Swagger.ascx.designer.cs">
-      <DependentUpon>Swagger.ascx</DependentUpon>
-    </Compile>
     <Compile Include="EditAddData.ascx.cs">
       <DependentUpon>EditAddData.ascx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
@@ -1224,35 +1194,6 @@
     <Content Include="js\summernote\plugin\specialchars\summernote-ext-specialchars.js" />
     <Content Include="js\summernote\summernote.css" />
     <Content Include="js\summernote\summernote.min.js" />
-    <Content Include="js\swagger\css\print.css" />
-    <Content Include="js\swagger\css\reset.css" />
-    <Content Include="js\swagger\css\screen.css" />
-    <Content Include="js\swagger\css\style.css" />
-    <Content Include="js\swagger\css\typography.css" />
-    <Content Include="js\swagger\images\collapse.gif" />
-    <Content Include="js\swagger\images\expand.gif" />
-    <Content Include="js\swagger\images\explorer_icons.png" />
-    <Content Include="js\swagger\images\favicon-16x16.png" />
-    <Content Include="js\swagger\images\favicon-32x32.png" />
-    <Content Include="js\swagger\images\favicon.ico" />
-    <Content Include="js\swagger\images\logo_small.png" />
-    <Content Include="js\swagger\images\pet_store_api.png" />
-    <Content Include="js\swagger\images\throbber.gif" />
-    <Content Include="js\swagger\images\wordnik_api.png" />
-    <Content Include="js\swagger\lib\backbone-min.js" />
-    <Content Include="js\swagger\lib\handlebars-2.0.0.js" />
-    <Content Include="js\swagger\lib\highlight.9.1.0.pack.js" />
-    <Content Include="js\swagger\lib\highlight.9.1.0.pack_extended.js" />
-    <Content Include="js\swagger\lib\jquery.ba-bbq.min.js" />
-    <Content Include="js\swagger\lib\jquery.slideto.min.js" />
-    <Content Include="js\swagger\lib\jquery.wiggle.min.js" />
-    <Content Include="js\swagger\lib\js-yaml.min.js" />
-    <Content Include="js\swagger\lib\jsoneditor.min.js" />
-    <Content Include="js\swagger\lib\lodash.min.js" />
-    <Content Include="js\swagger\lib\marked.js" />
-    <Content Include="js\swagger\lib\object-assign-pollyfill.js" />
-    <Content Include="js\swagger\lib\swagger-oauth.js" />
-    <Content Include="js\swagger\swagger-ui.min.js" />
     <Content Include="js\oc.vue.js" />
     <Content Include="js\vue\vue.js" />
     <Content Include="js\vue\vue.min.js" />
@@ -1289,8 +1230,6 @@
     <Content Include="js\summernote\font\summernote.eot" />
     <Content Include="js\summernote\font\summernote.ttf" />
     <Content Include="js\summernote\font\summernote.woff" />
-    <Content Include="js\swagger\fonts\DroidSans-Bold.ttf" />
-    <Content Include="js\swagger\fonts\DroidSans.ttf" />
     <Content Include="lama\src\components\CollectionField.vue" />
     <Content Include="bundleconfig.json" />
     <Content Include="lama\src\InitApp.vue" />
