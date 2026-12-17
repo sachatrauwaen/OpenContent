@@ -434,10 +434,6 @@ namespace Satrabel.OpenContent.Components.Form
                     notification.ReplyToName = hbs.Execute(notification.ReplyToName, data);
                 }
             }
-            if (!string.IsNullOrEmpty(notification.EmailSubject) && notification.EmailSubject.Contains("{{"))
-            {
-                notification.EmailSubject = hbs.Execute(notification.EmailSubject, data);
-            }
         }
 
         public static string ToAbsoluteUrl(string relativeUrl)
