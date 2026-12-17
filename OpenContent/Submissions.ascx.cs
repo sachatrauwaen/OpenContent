@@ -44,14 +44,44 @@ namespace Satrabel.OpenContent
         private void DataBindGrid()
         {
             var dynData = GetDataAsListOfDynamics();
-            gvData.DataSource = ToDataTable(dynData);
+            var table = ToDataTable(dynData);
+            gvData.DataSource = table;
             gvData.DataBind();
-            for (int i = 0; i < gvData.Rows.Count; i++)
+            if (gvData.HeaderRow == null)
+                return;
+
+            // The first column contains the delete button.
+            foreach (DataColumn column in table.Columns)
+                gvData.HeaderRow.Cells[column.Ordinal + 1].Text = HttpUtility.HtmlEncode(column.ColumnName);
+
+            var filesColumn = table.Columns.IndexOf("Files");
+            if (filesColumn < 0)
+                return;
+
+            foreach (GridViewRow row in gvData.Rows)
             {
-                for (int j = 1; j < gvData.Rows[i].Cells.Count; j++)
+                var values = (IDictionary<string, object>)dynData[row.RowIndex];
+                if (!values.TryGetValue("Files", out var value) || !(value is DynamicJsonArray files))
+                    continue;
+
+                var cell = row.Cells[filesColumn + 1];
+                cell.Text = "";
+                foreach (dynamic file in files)
                 {
-                    string encoded = gvData.Rows[i].Cells[j].Text;
-                    gvData.Rows[i].Cells[j].Text = Context.Server.HtmlDecode(encoded);
+                    string url = file.url;
+                    if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                        || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+                        continue;
+
+                    var link = new HyperLink
+                    {
+                        NavigateUrl = uri.AbsoluteUri,
+                        Text = HttpUtility.HtmlEncode((string)file.name),
+                        Target = "_blank"
+                    };
+                    link.Attributes["rel"] = "noopener noreferrer";
+                    cell.Controls.Add(link);
+                    cell.Controls.Add(new System.Web.UI.LiteralControl(" "));
                 }
             }
         }
