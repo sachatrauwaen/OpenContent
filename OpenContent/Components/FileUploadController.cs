@@ -86,7 +86,7 @@ namespace Satrabel.OpenContent.Components
 
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         [HttpPost]
-        //[IFrameSupportedValidateAntiForgeryToken]
+        [IFrameSupportedValidateAntiForgeryToken]
         public HttpResponseMessage DeleteFile()
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);

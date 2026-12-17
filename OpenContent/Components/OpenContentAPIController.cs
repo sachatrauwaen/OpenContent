@@ -720,7 +720,7 @@ namespace Satrabel.OpenContent.Components
 
 
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
-        //[ValidateAntiForgeryToken]
+        [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage ReOrder(List<string> ids)
         {
@@ -824,6 +824,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Action(SubmitDTO req)
         {
