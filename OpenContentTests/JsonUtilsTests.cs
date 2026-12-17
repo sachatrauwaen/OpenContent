@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -28,6 +28,22 @@ namespace OpenContentTests
             var handlebars = new HandlebarsEngine();
             var result = handlebars.Execute("{{#each lst}}{{data}}{{/each}}", model);
             Assert.AreEqual("12", result);
+        }
+
+        [TestMethod]
+        public void JsonToDynamic_SingleStringOverload_ExistsForBinaryCompatibility()
+        {
+            // OpenForm and other external modules were compiled against JsonToDynamic(string).
+            // Optional bool parameters alone are not binary-compatible for those callers.
+            var method = typeof(JsonUtils).GetMethod("JsonToDynamic", new[] { typeof(string) });
+            Assert.IsNotNull(method, "JsonToDynamic(string) overload must exist for OpenForm binary compatibility");
+        }
+
+        [TestMethod]
+        public void JsonToDictionary_SingleStringOverload_ExistsForBinaryCompatibility()
+        {
+            var method = typeof(JsonUtils).GetMethod("JsonToDictionary", new[] { typeof(string) });
+            Assert.IsNotNull(method, "JsonToDictionary(string) overload must exist for external binary compatibility");
         }
 
         [TestMethod]
