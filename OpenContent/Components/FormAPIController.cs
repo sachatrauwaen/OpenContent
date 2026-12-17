@@ -7,6 +7,7 @@ using DotNetNuke.Services.Authentication.OAuth;
 using DotNetNuke.Services.Cache;
 using DotNetNuke.Services.FileSystem;
 using DotNetNuke.Web.Api;
+using DotNetNuke.Web.Api.Internal;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Satrabel.OpenContent.Components.Alpaca;
@@ -74,6 +75,7 @@ namespace Satrabel.OpenContent.Components
         }
 
         [HttpPost]
+        [IFrameSupportedValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Submit()
         {
