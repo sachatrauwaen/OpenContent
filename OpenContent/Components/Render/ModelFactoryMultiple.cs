@@ -47,7 +47,9 @@ namespace Satrabel.OpenContent.Components.Render
         }
 
         /// <summary>
-        /// Gets the model as dictionary list, used by Url Rewriter
+        /// Gets the model as dictionary list, used by Url Rewriter.
+        /// Uses the full item (no Filter Settings Select projection) so detailUrl
+        /// templates (e.g. {{PageInfo.Name}}) still resolve when list models are lean.
         /// </summary>
         /// <returns></returns>
         public IEnumerable<Dictionary<string, object>> GetModelAsDictionaryList()
@@ -58,14 +60,18 @@ namespace Satrabel.OpenContent.Components.Render
             {
                 foreach (var item in _dataList)
                 {
-                    var model = item.Data.DeepClone() as JObject;
+                    var model = CloneItemData(item);
+                    if (model == null)
+                    {
+                        continue;
+                    }
                     JObject context = new JObject();
                     model["Context"] = context;
                     context["Id"] = item.Id;
                     context["CreatedOnDate"] = item.CreatedOnDate.ToString("yyyy-MM-ddTHH:mm:ss");                    
                     JsonUtils.SimplifyJson(model, GetCurrentCultureCode());
                     EnhanceSelect2(model, true, item.Key);
-                    yield return JsonUtils.JsonToDictionary(model.ToString());
+                    yield return JsonUtils.JsonToDictionary(model, SupportLargeLists);
                 }
             }
         }
@@ -90,7 +96,11 @@ namespace Satrabel.OpenContent.Components.Render
                 var mainUrl = _module.GetUrl(_detailTabId, GetCurrentCultureCode());
                 foreach (var item in _dataList)
                 {
-                    JObject dyn = item.Data as JObject;
+                    JObject dyn = PrepareListItemJson(item);
+                    if (dyn == null)
+                    {
+                        continue;
+                    }
                     JObject context = new JObject();
                     dyn["Context"] = context;
                     context["Id"] = item.Id;
@@ -114,7 +124,9 @@ namespace Satrabel.OpenContent.Components.Render
                         {
                             context["EditUrl"] = _module.EditUrl("id", item.Id, _module.ViewModule.ModuleId);
                         }
-                        context["DetailUrl"] = GenerateDetailUrl(item, dyn, _manifest, GetCurrentCultureCode(), _detailTabId);
+                        // DetailUrl from full item — Select must not strip fields used by detailUrl.
+                        // Only the resulting URL string is kept on the (possibly projected) list item.
+                        context["DetailUrl"] = GenerateDetailUrl(item, PrepareDetailUrlItemJson(item) ?? dyn, _manifest, GetCurrentCultureCode(), _detailTabId);
                         context["MainUrl"] = mainUrl;
                     }
                     items.Add(dyn);
@@ -142,6 +154,45 @@ namespace Satrabel.OpenContent.Components.Render
                 }
                 context["AddUrl"] = _module.EditUrl(_module.ViewModule.ModuleId);
             }
+        }
+
+        private static JObject CloneItemData(IDataItem item)
+        {
+            return item?.Data?.DeepClone() as JObject;
+        }
+
+        /// <summary>
+        /// Clone item data and optionally project to Filter Settings <c>Select</c> fields
+        /// for the list model (keeps large-list payloads under MaxLargeListJsonLength).
+        /// Clones so projection never mutates the datasource cache.
+        /// </summary>
+        private JObject PrepareListItemJson(IDataItem item)
+        {
+            var model = CloneItemData(item);
+            if (model == null)
+            {
+                return null;
+            }
+            var selectFields = QuerySelectFields;
+            if (selectFields != null && selectFields.Count > 0)
+            {
+                model = JsonUtils.ProjectFields(model, selectFields);
+            }
+            return model;
+        }
+
+        /// <summary>
+        /// Full item clone for detail URL generation (never projected by Select).
+        /// </summary>
+        private JObject PrepareDetailUrlItemJson(IDataItem item)
+        {
+            var model = CloneItemData(item);
+            if (model == null)
+            {
+                return null;
+            }
+            JsonUtils.SimplifyJson(model, GetCurrentCultureCode());
+            return model;
         }
 
         private void EnhanceUser(JObject model, int createdByUserId)

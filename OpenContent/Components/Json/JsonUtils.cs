@@ -13,6 +13,8 @@ using DotNetNuke.Entities.Portals;
 using DotNetNuke.Services.Cache;
 using Newtonsoft.Json;
 using Satrabel.OpenContent.Components.Files;
+using System.Globalization;
+using System.Web.Script.Serialization;
 
 namespace Satrabel.OpenContent.Components.Json
 {
@@ -95,59 +97,298 @@ namespace Satrabel.OpenContent.Components.Json
             return json;
         }
 
-        public static dynamic JsonToDynamic(string json)
+        /// <summary>
+        /// Safety ceiling (approximate JSON character count) for <c>supportLargeLists</c> conversion.
+        /// Default is 2 GB. Not unlimited — keep list models below this (e.g. with field selection or client-side data).
+        /// </summary>
+        public static long MaxLargeListJsonLength { get; set; } = 2L * 1024 * 1024 * 1024;
+
+        /// <summary>
+        /// Converts JSON to a dynamic model for Razor templates.
+        /// Default (<paramref name="supportLargeLists"/> false): System.Web.Helpers.Json.Decode (legacy).
+        /// Opt-in via template manifest <c>supportLargeLists: true</c> (still capped by <see cref="MaxLargeListJsonLength"/>).
+        /// </summary>
+        public static dynamic JsonToDynamic(string json, bool supportLargeLists = false)
         {
-            var dynamicObject = System.Web.Helpers.Json.Decode(json);
-            return dynamicObject;
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+            if (supportLargeLists)
+            {
+                EnsureWithinLargeListLimit(json.Length);
+                return JsonToDynamicForLargeLists(ParseJsonToken(json));
+            }
+            return System.Web.Helpers.Json.Decode(json);
         }
 
-        public static Dictionary<string, object> JsonToDictionary(string json)
+        /// <summary>
+        /// Converts a <see cref="JToken"/> to a dynamic model.
+        /// Legacy path round-trips via ToString()+Decode; large-list path converts the token directly.
+        /// </summary>
+        public static dynamic JsonToDynamic(JToken token, bool supportLargeLists = false)
         {
-            var jsSerializer = new System.Web.Script.Serialization.JavaScriptSerializer();
+            if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
+            {
+                return null;
+            }
+            if (supportLargeLists)
+            {
+                return JsonToDynamicForLargeLists(token);
+            }
+            return System.Web.Helpers.Json.Decode(token.ToString(Formatting.None));
+        }
 
+        /// <summary>
+        /// Large-list model conversion without a string round-trip (manifest <c>supportLargeLists</c>).
+        /// Capped by <see cref="MaxLargeListJsonLength"/>.
+        /// </summary>
+        public static dynamic JsonToDynamicForLargeLists(JToken token)
+        {
+            if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
+            {
+                return null;
+            }
+            long charCount = 0;
+            return OpenContentDynamicJson.Wrap(ConvertJToken(token, ref charCount));
+        }
+
+        /// <summary>
+        /// Converts JSON to a dictionary model for Handlebars templates.
+        /// Default (<paramref name="supportLargeLists"/> false): JavaScriptSerializer (legacy).
+        /// Opt-in via template manifest <c>supportLargeLists: true</c> (still capped by <see cref="MaxLargeListJsonLength"/>).
+        /// </summary>
+        public static Dictionary<string, object> JsonToDictionary(string json, bool supportLargeLists = false)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return supportLargeLists ? new DictionaryNoCase() : new Dictionary<string, object>();
+            }
+            if (supportLargeLists)
+            {
+                EnsureWithinLargeListLimit(json.Length);
+                return JsonToDictionaryForLargeLists(ParseJsonToken(json));
+            }
+
+            var jsSerializer = new JavaScriptSerializer();
             if (json.Length >= jsSerializer.MaxJsonLength)
             {
-                //jsSerializer.MaxJsonLength = jsSerializer.MaxJsonLength + 40000; //temp fix
-                throw new Exception($"Too much data to deserialize {json.Length} (max={jsSerializer.MaxJsonLength}). Please use a client side template to circumvent that.");
+                throw new Exception($"Too much data to deserialize {json.Length} (max={jsSerializer.MaxJsonLength}). Set \"supportLargeLists\": true on the template in manifest.json, or use a client side template.");
             }
-            // next line fails with large amount of data (>4MB). Use a client side template to fix that.
-            Dictionary<string, object> model = (Dictionary<string, object>)jsSerializer.DeserializeObject(json);
-            return model;
-            //return ToDictionaryNoCase(model);
+            return (Dictionary<string, object>)jsSerializer.DeserializeObject(json);
         }
 
-        private static DictionaryNoCase ToDictionaryNoCase(Dictionary<string, object> dic)
+        /// <summary>
+        /// Converts a <see cref="JToken"/> to a dictionary model.
+        /// Legacy path round-trips via ToString()+JavaScriptSerializer; large-list path converts the token directly.
+        /// </summary>
+        public static Dictionary<string, object> JsonToDictionary(JToken token, bool supportLargeLists = false)
         {
-            var newDic = new DictionaryNoCase();
-            foreach (KeyValuePair<string, object> entry in dic)
+            if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
             {
-                newDic.Add(entry.Key, ConvertObject(entry.Value));
+                return supportLargeLists ? new DictionaryNoCase() : new Dictionary<string, object>();
             }
-            return newDic;
+            if (supportLargeLists)
+            {
+                return JsonToDictionaryForLargeLists(token);
+            }
+            return JsonToDictionary(token.ToString(Formatting.None), false);
         }
-        private static object ConvertObject(object obj)
+
+        /// <summary>
+        /// Large-list model conversion without a string round-trip (manifest <c>supportLargeLists</c>).
+        /// Capped by <see cref="MaxLargeListJsonLength"/>.
+        /// </summary>
+        public static Dictionary<string, object> JsonToDictionaryForLargeLists(JToken token)
         {
-            if (obj is string)
+            if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
             {
-                return obj;
+                return new DictionaryNoCase();
             }
-            else if (obj is Dictionary<string, object>)
+
+            long charCount = 0;
+            var converted = ConvertJToken(token, ref charCount);
+            var dictionary = converted as Dictionary<string, object>;
+            if (dictionary != null)
             {
-                return ToDictionaryNoCase((Dictionary<string, object>)obj);
+                return dictionary;
             }
-            else if (obj is IEnumerable)
+
+            throw new ArgumentException("JSON root must be an object.", nameof(token));
+        }
+
+        private static void EnsureWithinLargeListLimit(long charCount)
+        {
+            if (charCount > MaxLargeListJsonLength)
             {
-                var arr = (IEnumerable)obj;
-                var newArr = new List<object>();
-                foreach (var item in arr)
+                throw new Exception(
+                    $"Too much data to deserialize {charCount} (max={MaxLargeListJsonLength} for supportLargeLists). " +
+                    "Reduce the list payload (e.g. fewer fields per item), or use a client side template.");
+            }
+        }
+
+        /// <summary>
+        /// Reads optional field projection from a Filter Settings query object (<c>Select</c> array).
+        /// Returns null when no projection is configured.
+        /// </summary>
+        public static IList<string> GetQuerySelectFields(JObject query)
+        {
+            var selectFields = query?["Select"] as JArray;
+            if (selectFields == null || !selectFields.Any())
+            {
+                return null;
+            }
+
+            var fields = new List<string>();
+            foreach (var field in selectFields)
+            {
+                var name = field?.ToString();
+                if (!string.IsNullOrWhiteSpace(name) && !fields.Contains(name))
                 {
-                    newArr.Add(ConvertObject(item));
+                    fields.Add(name);
                 }
-                return newArr.ToArray();
             }
-            else
+            return fields.Count > 0 ? fields : null;
+        }
+
+        /// <summary>
+        /// Keeps only the listed root properties on <paramref name="source"/> (field projection).
+        /// <c>Context</c> is always preserved when present. Returns a new object; does not mutate <paramref name="source"/>.
+        /// </summary>
+        public static JObject ProjectFields(JObject source, IList<string> fields)
+        {
+            if (source == null)
             {
-                return obj;
+                return null;
+            }
+            if (fields == null || fields.Count == 0)
+            {
+                return source;
+            }
+
+            var projected = new JObject();
+            var fieldSet = new HashSet<string>(fields, StringComparer.OrdinalIgnoreCase);
+            foreach (var property in source.Properties())
+            {
+                if (fieldSet.Contains(property.Name) ||
+                    string.Equals(property.Name, "Context", StringComparison.OrdinalIgnoreCase))
+                {
+                    projected[property.Name] = property.Value;
+                }
+            }
+            return projected;
+        }
+
+        private static JToken ParseJsonToken(string json)
+        {
+            // Keep ISO date strings as strings (same as JavaScriptSerializer / Json.Decode).
+            using (var stringReader = new StringReader(json))
+            using (var jsonReader = new JsonTextReader(stringReader) { DateParseHandling = DateParseHandling.None })
+            {
+                return JToken.Load(jsonReader);
+            }
+        }
+
+        private static object ConvertJToken(JToken token, ref long charCount)
+        {
+            if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
+            {
+                return null;
+            }
+
+            switch (token.Type)
+            {
+                case JTokenType.Object:
+                    {
+                        var dictionary = new DictionaryNoCase();
+                        foreach (var property in ((JObject)token).Properties())
+                        {
+                            charCount += property.Name.Length;
+                            EnsureWithinLargeListLimit(charCount);
+                            dictionary[property.Name] = ConvertJToken(property.Value, ref charCount);
+                        }
+                        return dictionary;
+                    }
+                case JTokenType.Array:
+                    {
+                        var array = (JArray)token;
+                        var values = new object[array.Count];
+                        for (var i = 0; i < array.Count; i++)
+                        {
+                            values[i] = ConvertJToken(array[i], ref charCount);
+                        }
+                        return values;
+                    }
+                case JTokenType.Integer:
+                    {
+                        charCount += 8;
+                        EnsureWithinLargeListLimit(charCount);
+                        var number = token.Value<long>();
+                        if (number >= int.MinValue && number <= int.MaxValue)
+                        {
+                            return (int)number;
+                        }
+                        return number;
+                    }
+                case JTokenType.Float:
+                    charCount += 8;
+                    EnsureWithinLargeListLimit(charCount);
+                    return token.Value<double>();
+                case JTokenType.String:
+                    {
+                        var value = token.Value<string>();
+                        charCount += value?.Length ?? 0;
+                        EnsureWithinLargeListLimit(charCount);
+                        return value;
+                    }
+                case JTokenType.Boolean:
+                    charCount += 5;
+                    EnsureWithinLargeListLimit(charCount);
+                    return token.Value<bool>();
+                case JTokenType.Date:
+                    {
+                        // Match previous Decode path after JObject.ToString(): dates become strings.
+                        var value = token.Value<DateTime>().ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+                        charCount += value.Length;
+                        EnsureWithinLargeListLimit(charCount);
+                        return value;
+                    }
+                case JTokenType.Guid:
+                    {
+                        var value = token.Value<Guid>().ToString();
+                        charCount += value.Length;
+                        EnsureWithinLargeListLimit(charCount);
+                        return value;
+                    }
+                case JTokenType.Bytes:
+                    {
+                        var value = token.Value<byte[]>();
+                        charCount += value?.Length ?? 0;
+                        EnsureWithinLargeListLimit(charCount);
+                        return value;
+                    }
+                case JTokenType.TimeSpan:
+                    {
+                        var value = token.Value<TimeSpan>().ToString();
+                        charCount += value.Length;
+                        EnsureWithinLargeListLimit(charCount);
+                        return value;
+                    }
+                case JTokenType.Uri:
+                    {
+                        var value = token.Value<Uri>()?.ToString();
+                        charCount += value?.Length ?? 0;
+                        EnsureWithinLargeListLimit(charCount);
+                        return value;
+                    }
+                default:
+                    {
+                        var value = token as JValue;
+                        var result = value != null ? value.Value : token.ToString();
+                        charCount += result?.ToString().Length ?? 0;
+                        EnsureWithinLargeListLimit(charCount);
+                        return result;
+                    }
             }
         }
 
