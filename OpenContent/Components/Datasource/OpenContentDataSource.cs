@@ -8,6 +8,7 @@ using DotNetNuke.Entities.Modules;
 using DotNetNuke.Entities.Portals;
 using Satrabel.OpenContent.Components.Datasource.Search;
 using Satrabel.OpenContent.Components.Logging;
+using Satrabel.OpenContent.Components.Dnn;
 using Satrabel.OpenContent.Components.Form;
 using Satrabel.OpenContent.Components.Lucene;
 using Satrabel.OpenContent.Components.Lucene.Config;
@@ -106,6 +107,9 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public virtual IDataItem Get(DataSourceContext context, string id)
         {
+            if (!OpenContentCollectionAccess.CanReadCollectionInContext(context))
+                return null;
+
             OpenContentController ctrl = new OpenContentController(context.PortalId);
             OpenContentInfo content = null;
 
@@ -184,6 +188,9 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public virtual IDataItems GetAll(DataSourceContext context)
         {
+            if (!OpenContentCollectionAccess.CanReadCollectionInContext(context))
+                return new DefaultDataItems() { Items = new List<IDataItem>(), Total = 0 };
+
             OpenContentController ctrl = new OpenContentController(context.PortalId);
 
             var dataList = ctrl.GetContents(GetModuleId(context), context.Collection)
@@ -200,6 +207,9 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public virtual IDataItems GetAll(DataSourceContext context, Select selectQuery)
         {
+            if (!OpenContentCollectionAccess.CanReadCollectionInContext(context))
+                return new DefaultDataItems() { Items = new List<IDataItem>(), Total = 0 };
+
             if (selectQuery == null)
             {
                 return GetAll(context);

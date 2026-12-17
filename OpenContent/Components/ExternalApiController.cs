@@ -40,10 +40,12 @@ namespace Satrabel.OpenContent.Components
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
 
-                var collection = "Items";
-
                 OpenContentSettings settings = viewModule.OpenContentSettings();
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
+                string collection;
+                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, App.Config.DefaultCollection, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
                 //if (!module.HasAllUsersViewPermissions())
                 //{
                 //    return Request.CreateResponse(HttpStatusCode.Unauthorized);
@@ -104,10 +106,12 @@ namespace Satrabel.OpenContent.Components
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
 
-                var collection = "Items";
-
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
+                string collection;
+                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, App.Config.DefaultCollection, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
                 JObject reqOptions = null;
                 //if (!string.IsNullOrEmpty(req.options))
@@ -180,7 +184,13 @@ namespace Satrabel.OpenContent.Components
 
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
 
-                var collection = entity;
+                OpenContentSettings settings = viewModule.OpenContentSettings();
+                OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
+                string collection;
+                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
+
                 RestSelect restSelect = new RestSelect()
                 {
                     PageIndex = pageIndex,
@@ -194,9 +204,6 @@ namespace Satrabel.OpenContent.Components
                 {
                     restSelect.Sort = JsonConvert.DeserializeObject<List<RestSort>>(sort);
                 }
-
-                OpenContentSettings settings = viewModule.OpenContentSettings();
-                OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
                 //if (!module.HasAllUsersViewPermissions())
                 //{
                 //    return Request.CreateResponse(HttpStatusCode.Unauthorized);

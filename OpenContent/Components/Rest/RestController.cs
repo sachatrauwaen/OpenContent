@@ -33,9 +33,11 @@ namespace Satrabel.OpenContent.Components.Rest
         {
             try
             {
-                //if (entity == "items")
-                var collection = App.Config.DefaultCollection;
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                string collection;
+                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
                 JObject reqOptions = null;
 
@@ -95,9 +97,12 @@ namespace Satrabel.OpenContent.Components.Rest
         {
             try
             {
-                var collection = entity;
-                //if (entity == "items")
-                collection = App.Config.DefaultCollection; // backward compatibility
+                OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                string collection;
+                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                if (collectionFailure != null)
+                    return collectionFailure;
+
                 RestSelect restSelect = new RestSelect()
                 {
                     PageIndex = pageIndex,
@@ -115,7 +120,6 @@ namespace Satrabel.OpenContent.Components.Rest
                 ModuleInfo activeModule = ActiveModule;
 
                 OpenContentSettings settings = activeModule.OpenContentSettings();
-                OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 JObject reqOptions = null;
 
                 if (module.IsListMode())
@@ -165,7 +169,7 @@ namespace Satrabel.OpenContent.Components.Rest
                         item["id"] = item["Context"]["Id"];
                         //JsonUtils.IdJson(item);
                     }
-                    res[entity] = model[collection];
+                    res[entity] = model[collection] ?? model["Items"];
                     res["meta"]["total"] = dsItems.Total;
                     return Request.CreateResponse(HttpStatusCode.OK, res);
                 }
@@ -234,35 +238,14 @@ namespace Satrabel.OpenContent.Components.Rest
             try
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                CollectionWriteSession session;
+                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
-                var manifest = module.Settings.Template.Manifest;
-                int createdByUserid = -1;
-
-                IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
-                var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-
-                IDataItem dsItem = null;
-                if (module.IsListMode())
-                {
-                    if (id != null)
-                    {
-                        var itemId = id;
-                        dsItem = ds.Get(dsContext, itemId);
-                        if (dsItem != null)
-                            createdByUserid = dsItem.CreatedByUserId;
-                    }
-                }
-                else
-                {
-                    dsContext.Single = true;
-                    dsItem = ds.Get(dsContext, null);
-                    if (dsItem != null)
-                        createdByUserid = dsItem.CreatedByUserId;
-                }
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
+                var ds = session.DataSource;
+                var dsContext = session.DataContext;
+                var dsItem = session.Item;
                 if (dsItem == null)
                 {
                     ds.Add(dsContext, value.Properties().First().Value as JObject);
@@ -298,35 +281,14 @@ namespace Satrabel.OpenContent.Components.Rest
             try
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                var manifest = module.Settings.Template.Manifest;
-                int createdByUserid = -1;
+                CollectionWriteSession session;
+                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
-                IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
-                var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-
-                IDataItem dsItem = null;
-                if (module.IsListMode())
-                {
-                    if (id != null)
-                    {
-                        var itemId = id;
-                        dsItem = ds.Get(dsContext, itemId);
-                        if (dsItem != null)
-                            createdByUserid = dsItem.CreatedByUserId;
-                    }
-                }
-                else
-                {
-                    dsContext.Single = true;
-                    dsItem = ds.Get(dsContext, null);
-                    //dsItem = ctrl.GetFirstContent(module.ModuleID);
-                    if (dsItem != null)
-                        createdByUserid = dsItem.CreatedByUserId;
-                }
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
+                var ds = session.DataSource;
+                var dsContext = session.DataContext;
+                var dsItem = session.Item;
                 //var indexConfig = OpenContentUtils.GetIndexConfig(settings.Template.Key.TemplateDir);
                 JToken res = null;
                 if (dsItem != null)
@@ -355,17 +317,13 @@ namespace Satrabel.OpenContent.Components.Rest
             try
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                CollectionWriteSession session;
+                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, null, false, out session);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
-                var manifest = module.Settings.Template.Manifest;
-                string editRole = manifest.GetEditRole();
-
-                IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
-                var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-
-                if (!DnnPermissionsUtils.HasEditPermissions(module, editRole, manifest.GetEditRoleAllItems(), -1))
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
+                var ds = session.DataSource;
+                var dsContext = session.DataContext;
                 ds.Add(dsContext, value.Properties().First().Value as JObject);
 
                 var dsItem = ds.Get(dsContext, dsContext.Id);
@@ -374,8 +332,7 @@ namespace Satrabel.OpenContent.Components.Rest
                 var items = new JArray();
                 if (dsItem != null)
                 {
-                    var collection = App.Config.DefaultCollection;
-                    var mf = new ModelFactorySingle(dsItem, module, collection);
+                    var mf = new ModelFactorySingle(dsItem, module, session.Collection);
                     var model = mf.GetModelAsJson(false);
                     items.Add(model);
                     model["id"] = dsContext.Id;
@@ -408,34 +365,14 @@ namespace Satrabel.OpenContent.Components.Rest
             try
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                var manifest = module.Settings.Template.Manifest;
-                int createdByUserid = -1;
+                CollectionWriteSession session;
+                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                if (collectionFailure != null)
+                    return collectionFailure;
 
-                IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
-                var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-
-                IDataItem dsItem = null;
-                if (module.IsListMode())
-                {
-                    if (id != null)
-                    {
-                        var itemId = id;
-                        dsItem = ds.Get(dsContext, itemId);
-                        if (dsItem != null)
-                            createdByUserid = dsItem.CreatedByUserId;
-                    }
-                }
-                else
-                {
-                    dsContext.Single = true;
-                    dsItem = ds.Get(dsContext, null);
-                    if (dsItem != null)
-                        createdByUserid = dsItem.CreatedByUserId;
-                }
-                if (!DnnPermissionsUtils.HasEditPermissions(module, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), createdByUserid))
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
+                var ds = session.DataSource;
+                var dsContext = session.DataContext;
+                var dsItem = session.Item;
                 //var indexConfig = OpenContentUtils.GetIndexConfig(settings.Template.Key.TemplateDir);
                 if (dsItem != null)
                 {

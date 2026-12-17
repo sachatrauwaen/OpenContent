@@ -1,4 +1,4 @@
-#region Copyright
+﻿#region Copyright
 
 // 
 // Copyright (c) 2015-2017
@@ -542,12 +542,16 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var res = new List<LookupResultDTO>();
+            string collection;
+            var collectionFailure = OpenContentCollectionAccess.TryResolveEditCollection(Request, module, req.collection, -1, out collection);
+            if (collectionFailure != null)
+                return collectionFailure;
 
             try
             {
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
-                dsContext.Collection = req.collection;
+                dsContext.Collection = collection;
 
                 if (module.IsListMode())
                 {
