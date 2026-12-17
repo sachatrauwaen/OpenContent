@@ -55,6 +55,10 @@ namespace Satrabel.OpenContent.Components.Alpaca
             if (string.IsNullOrWhiteSpace(action))
                 return false;
 
+            // FormSubmit sends emails and is only allowed through FormAPIController.Submit
+            if (string.Equals(action.Trim(), "FormSubmit", StringComparison.OrdinalIgnoreCase))
+                return false;
+
             var actionsDs = ds as IDataActions;
             if (actionsDs == null)
                 return false;

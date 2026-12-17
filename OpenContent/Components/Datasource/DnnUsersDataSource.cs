@@ -5,7 +5,9 @@ using DotNetNuke.Entities.Portals;
 using DotNetNuke.Entities.Profile;
 using DotNetNuke.Entities.Users;
 using DotNetNuke.Entities.Users.Membership;
+using DotNetNuke.Security;
 using DotNetNuke.Security.Membership;
+using DotNetNuke.Security.Permissions;
 using DotNetNuke.Security.Roles;
 using DotNetNuke.Services.Mail;
 using Newtonsoft.Json.Linq;
@@ -33,7 +35,8 @@ namespace Satrabel.OpenContent.Components.Datasource
         {
             //return GetAll(context, null).Items.SingleOrDefault(i => i.Id == id);
             var user = UserController.GetUserById(context.PortalId, int.Parse(id));
-            if (user.IsInRole("Administrators"))
+            if (user == null) return null;
+            if (IsAdministrator(user, context.PortalId))
             {
                 throw new Exception("Not autorized to get Administrator users");
             }
@@ -198,8 +201,9 @@ namespace Satrabel.OpenContent.Components.Datasource
                 {
                     users = UserController.GetUsers(context.PortalId, pageIndex, pageSize, ref total, true, false).Cast<UserInfo>();
                 }
-                int excluded = users.Count(u => u.IsInRole("Administrators"));
-                users = users.Where(u => !u.IsInRole("Administrators"));
+                users = users.ToList(); // evaluate once
+                int excluded = users.Count(u => IsAdministrator(u, context.PortalId));
+                users = users.Where(u => !IsAdministrator(u, context.PortalId));
 
                 var dataList = new List<IDataItem>();
                 foreach (var user in users)
@@ -223,6 +227,7 @@ namespace Satrabel.OpenContent.Components.Datasource
         }
         public override void Add(DataSourceContext context, Newtonsoft.Json.Linq.JToken data)
         {
+            EnsureEditPermission(context);
             var schema = GetAlpaca(context, true, false, false)["schema"] as JObject;
             var user = new UserInfo
             {
@@ -301,8 +306,13 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override void Update(DataSourceContext context, IDataItem item, Newtonsoft.Json.Linq.JToken data)
         {
+            EnsureEditPermission(context);
             var schema = GetAlpaca(context, true, false, false)["schema"] as JObject;
             var user = (UserInfo)item.Item;
+            if (IsAdministrator(user, context.PortalId))
+            {
+                throw new UnauthorizedAccessException("Not autorized to update Administrator users");
+            }
             FillUser(data, schema, user);
             UserController.UpdateUser(context.PortalId, user);
             if (HasProperty(schema, "", "Approved"))
@@ -368,7 +378,12 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public override void Delete(DataSourceContext context, IDataItem item)
         {
+            EnsureEditPermission(context);
             var user = (UserInfo)item.Item;
+            if (IsAdministrator(user, context.PortalId))
+            {
+                throw new UnauthorizedAccessException("Not autorized to delete Administrator users");
+            }
             UserController.DeleteUser(ref user, true, false);
             Notify(context, item.Data, "delete");
         }
@@ -394,7 +409,12 @@ namespace Satrabel.OpenContent.Components.Datasource
         {
             if (action == "unlock")
             {
+                EnsureEditPermission(context);
                 var user = (UserInfo)item.Item;
+                if (IsAdministrator(user, context.PortalId))
+                {
+                    throw new UnauthorizedAccessException("Not autorized to unlock Administrator users");
+                }
                 UserController.UnLockUser(user);
             }
             return null;
@@ -403,7 +423,7 @@ namespace Satrabel.OpenContent.Components.Datasource
         public IEnumerable<IIndexableItem> GetIndexableData(DataSourceContext context)
         {
             return UserController.GetUsers(true, false, context.PortalId).Cast<UserInfo>().
-                     Where(u => !u.IsInRole("Administrators")).Select(u => new IndexableItemUser()
+                     Where(u => !IsAdministrator(u, context.PortalId)).Select(u => new IndexableItemUser()
                      {
                          Data = ToData(u).Data,
                          User = u
@@ -439,28 +459,86 @@ namespace Satrabel.OpenContent.Components.Datasource
                     rolesInSchema = rolesEnum.Select(r => r.Value<string>()).ToList();
                 }
 
-                List<string> rolesToRemove = new List<string>(user.Roles); //@todo : enkel deze van het schema
                 var roles = data["Roles"] as JArray;
+                if (roles == null) return; // no roles supplied: leave the user's roles untouched
+
+                int adminRoleId = GetAdministratorRoleId(context.PortalId);
+
+                // Resolve and validate all requested roles first, so nothing is changed when one of them is not allowed.
+                var currentRoles = new HashSet<string>(user.Roles, StringComparer.OrdinalIgnoreCase);
+                var rolesToAdd = new List<RoleInfo>();
+                var requestedRoleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var role in roles)
                 {
-                    string roleName = role.ToString();
-                    rolesToRemove.Remove(roleName);
-                    if (!user.Roles.Contains(roleName) && roleName != PortalSettings.Current.AdministratorRoleName)
+                    string requestedName = role.ToString();
+                    // GetRoleByName is case-insensitive and trims, so always continue with the resolved role
+                    var roleInfo = RoleController.Instance.GetRoleByName(context.PortalId, requestedName);
+                    if (roleInfo == null)
                     {
-                        var roleInfo = RoleController.Instance.GetRoleByName(context.PortalId, roleName);
-                        RoleController.AddUserRole(user, roleInfo, PortalSettings.Current, RoleStatus.Approved, Null.NullDate, Null.NullDate, false, false);
+                        throw new DataNotValidException($"Role '{requestedName}' does not exist");
                     }
+                    if (!requestedRoleNames.Add(roleInfo.RoleName)) continue;
+                    if (currentRoles.Contains(roleInfo.RoleName)) continue; // already assigned, nothing to add
+
+                    if (roleInfo.RoleID == adminRoleId || roleInfo.IsSystemRole)
+                    {
+                        throw new DataNotValidException($"Role '{roleInfo.RoleName}' can not be assigned");
+                    }
+                    if (!rolesInSchema.Any(r => string.Equals(r?.Trim(), roleInfo.RoleName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        throw new DataNotValidException($"Role '{roleInfo.RoleName}' is not allowed");
+                    }
+                    rolesToAdd.Add(roleInfo);
+                }
+
+                var rolesToRemove = user.Roles.Where(r => !requestedRoleNames.Contains(r)).ToList(); //@todo : enkel deze van het schema
+
+                foreach (var roleInfo in rolesToAdd)
+                {
+                    RoleController.AddUserRole(user, roleInfo, PortalSettings.Current, RoleStatus.Approved, Null.NullDate, Null.NullDate, false, false);
                 }
                 foreach (var roleName in rolesToRemove)
                 {
-                    if (roleName != REGISTERED_USERS && 
-                        (!rolesInSchema.Any() || rolesInSchema.Contains(roleName)) 
+                    if (roleName != REGISTERED_USERS &&
+                        (!rolesInSchema.Any() || rolesInSchema.Contains(roleName))
                        )
                     {
                         var roleInfo = RoleController.Instance.GetRoleByName(context.PortalId, roleName);
+                        if (roleInfo == null || roleInfo.RoleID == adminRoleId || roleInfo.IsSystemRole) continue;
                         RoleController.DeleteUserRole(user, roleInfo, PortalSettings.Current, false);
                     }
                 }
+            }
+        }
+
+        private static int GetAdministratorRoleId(int portalId)
+        {
+            var portal = PortalController.Instance.GetPortal(portalId);
+            return portal?.AdministratorRoleId ?? PortalSettings.Current.AdministratorRoleId;
+        }
+
+        /// <summary>
+        /// Determines whether the user holds the portal's administrator role, by comparing role ids
+        /// (role names can be matched in different ways, so names are not reliable).
+        /// </summary>
+        private static bool IsAdministrator(UserInfo user, int portalId)
+        {
+            if (user == null) return false;
+            if (user.IsSuperUser) return true;
+            int adminRoleId = GetAdministratorRoleId(portalId);
+            return user.Roles.Any(name =>
+            {
+                var roleInfo = RoleController.Instance.GetRoleByName(portalId, name);
+                return roleInfo != null && roleInfo.RoleID == adminRoleId;
+            });
+        }
+
+        private static void EnsureEditPermission(DataSourceContext context)
+        {
+            var module = DnnUtils.GetDnnModule(context.TabId, context.ActiveModuleId);
+            if (module == null || !ModulePermissionController.HasModuleAccess(SecurityAccessLevel.Edit, "CONTENT", module))
+            {
+                throw new UnauthorizedAccessException("Not authorized to manage users");
             }
         }
 

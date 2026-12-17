@@ -40,6 +40,7 @@ namespace Satrabel.OpenContent.Components
         private const string BACKGROUNDIMAGE = "";
         private static string separator = ":-:";
 
+        internal const string FormSubmitAction = "FormSubmit";
         internal const string KEY = "captcha";
         private const int EXPIRATIONDEFAULT = 120;
         private const int LENGTHDEFAULT = 6;
@@ -103,6 +104,10 @@ namespace Satrabel.OpenContent.Components
             if (req?.form == null)
                 return ErrorsResponse("Invalid submission data.");
 
+            // FormSubmit is the only action this endpoint may trigger (it is reachable with View permission only).
+            if (!string.IsNullOrEmpty(req.action) && !string.Equals(req.action, FormSubmitAction, StringComparison.Ordinal))
+                return ErrorsResponse("Invalid submission data.");
+
             var form = req.form;
             form.Remove("Files");
             form.Remove("formSettings");
@@ -133,6 +138,7 @@ namespace Satrabel.OpenContent.Components
             data["form"] = form;
 
             var statuses = new List<FilesStatus>();
+            var uploadedFileIds = new List<int>();
             try
             {
                 var files = new JArray();
@@ -147,11 +153,13 @@ namespace Satrabel.OpenContent.Components
                 int i = 1;
                 foreach (var item in statuses)
                 {
+                    if (!item.success || item.id <= 0) continue;
                     var file = new JObject();
                     file["id"] = item.id;
                     file["name"] = item.name;
                     file["url"] = FormUtils.ToAbsoluteUrl(item.url);
                     files.Add(file);
+                    uploadedFileIds.Add(item.id);
                     //form["File"+i] = OpenFormUtils.ToAbsoluteUrl(item.url);                    
                     i++;
                 }
@@ -160,6 +168,9 @@ namespace Satrabel.OpenContent.Components
             {
                 App.Services.Logger.Error(exc);
             }
+            // Only files uploaded in this request (this portal, this module's form folder) may be attached to notifications.
+            data["attachments"] = new FormAttachmentPolicy(PortalSettings.PortalId, ActiveModule.ModuleID, uploadedFileIds).ToJson();
+
             try
             {
 
@@ -167,7 +178,7 @@ namespace Satrabel.OpenContent.Components
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
                 var dsItem = ds.Get(dsContext, req.id);
-                var res = ds.Action(dsContext, string.IsNullOrEmpty(req.action) ? "FormSubmit" : req.action, dsItem, data);
+                var res = ds.Action(dsContext, FormSubmitAction, dsItem, data);
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
             catch (Exception exc)

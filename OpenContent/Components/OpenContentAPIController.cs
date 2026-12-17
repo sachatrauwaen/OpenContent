@@ -860,6 +860,10 @@ namespace Satrabel.OpenContent.Components
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
+                if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, req.action))
+                {
+                    return Request.CreateResponse(HttpStatusCode.BadRequest);
+                }
                 try
                 {
                     var res = ds.Action(dsContext, req.action, dsItem, req.form);

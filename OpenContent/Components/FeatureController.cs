@@ -50,37 +50,42 @@ namespace Satrabel.OpenContent.Components
         public string ExportModule(int moduleId)
         {
             string xml = "";
-            OpenContentController ctrl = new OpenContentController(PortalSettings.Current.PortalId);
-
             var tabModules = ModuleController.Instance.GetTabModulesByModule(moduleId);
-
-            Hashtable moduleSettings = tabModules.Any() ? tabModules.First().ModuleSettings : new Hashtable();
-
-            var items = ctrl.GetContents(moduleId);
-            xml += "<opencontent>";
-            foreach (var item in items)
+            if (tabModules.Any())
             {
-                xml += "<item>";
-                xml += "<json>" + XmlUtils.XMLEncode(item.Json) + "</json>";
-                xml += "<collection>" + XmlUtils.XMLEncode(item.Collection) + "</collection>";
-                xml += "<key>" + XmlUtils.XMLEncode(item.Id) + "</key>";
-                xml += "</item>";
-            }
+                var mod = tabModules.First();
+                OpenContentController ctrl = new OpenContentController(mod.PortalID);
+                var items = ctrl.GetContents(moduleId);
+                xml += "<opencontent>";
+                foreach (var item in items)
+                {
+                    xml += "<item>";
+                    xml += "<json>" + XmlUtils.XMLEncode(item.Json) + "</json>";
+                    xml += "<collection>" + XmlUtils.XMLEncode(item.Collection) + "</collection>";
+                    xml += "<key>" + XmlUtils.XMLEncode(item.Id) + "</key>";
+                    xml += "</item>";
+                }
 
-            foreach (DictionaryEntry moduleSetting in moduleSettings)
-            {
-                xml += "<moduleSetting>";
-                xml += "<settingName>" + XmlUtils.XMLEncode(moduleSetting.Key.ToString()) + "</settingName>";
-                xml += "<settingValue>" + XmlUtils.XMLEncode(moduleSetting.Value.ToString()) + "</settingValue>";
-                xml += "</moduleSetting>";
-            }
+                Hashtable moduleSettings = tabModules.First().ModuleSettings;
+                foreach (DictionaryEntry moduleSetting in moduleSettings)
+                {
+                    xml += "<moduleSetting>";
+                    xml += "<settingName>" + XmlUtils.XMLEncode(moduleSetting.Key.ToString()) + "</settingName>";
+                    xml += "<settingValue>" + XmlUtils.XMLEncode(moduleSetting.Value.ToString()) + "</settingValue>";
+                    xml += "</moduleSetting>";
+                }
 
-            xml += "</opencontent>";
+                xml += ExportAdditionalData(mod);
+
+                xml += "</opencontent>";
+            }
             return xml;
         }
         public void ImportModule(int moduleId, string content, string version, int userId)
         {
-            var module = OpenContentModuleConfig.Create(moduleId, Null.NullInteger, PortalSettings.Current);
+            // Import/export can run in a background task: PortalSettings.Current is not available, so build the portal settings from the module's portal
+            var portalSettings = GetPortalSettings(moduleId);
+            var module = OpenContentModuleConfig.Create(moduleId, Null.NullInteger, portalSettings);
             var dataSource = new OpenContentDataSource();
             var dsContext = OpenContentUtils.CreateDataContext(module, userId);
             XmlNode xml = Globals.GetContent(content, "opencontent");
@@ -120,9 +125,87 @@ namespace Satrabel.OpenContent.Components
                     }
                 }
             }
-            module = OpenContentModuleConfig.Create(moduleId, Null.NullInteger, PortalSettings.Current);
+            module = OpenContentModuleConfig.Create(moduleId, Null.NullInteger, portalSettings);
+
+            // additional data must be imported after the module settings, because the template (manifest) defines the scopes
+            ImportAdditionalData(module, xml, userId);
 
             LuceneUtils.ReIndexModuleData(module);
+        }
+
+        private static PortalSettings GetPortalSettings(int moduleId)
+        {
+            var tabModule = ModuleController.Instance.GetTabModulesByModule(moduleId).FirstOrDefault();
+            if (tabModule == null)
+            {
+                throw new InvalidOperationException($"No DNN module found for moduleId={moduleId}.");
+            }
+            return new PortalSettings(tabModule.PortalID);
+        }
+
+        /// <summary>
+        /// Exports the additional data (all scopes: portal, tab, tabmodule, module) that is defined in the manifest of the module's template.
+        /// </summary>
+        private static string ExportAdditionalData(ModuleInfo mod)
+        {
+            var xml = new System.Text.StringBuilder();
+            try
+            {
+                var module = OpenContentModuleConfig.Create(mod, new PortalSettings(mod.PortalID));
+                var definitions = module.Settings.Manifest?.AdditionalDataDefinition;
+                if (definitions == null) return "";
+
+                var ctrl = new AdditionalDataController();
+                foreach (var definition in definitions)
+                {
+                    try
+                    {
+                        string scope = AdditionalDataUtils.GetScope(definition.Value, mod.PortalID, mod.TabID, mod.ModuleID, mod.TabModuleID);
+                        string key = definition.Value.StorageKey ?? definition.Key;
+                        xml.Append(ctrl.ExportDataXml(definition.Value.ScopeType, scope, key));
+                    }
+                    catch (Exception e)
+                    {
+                        App.Services.Logger.Error($"Failed to export additional data [{definition.Key}] of module {mod.ModuleID}. Error: {e.Message}. Stacktrace: {e.StackTrace}");
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                App.Services.Logger.Error($"Failed to export additional data of module {mod.ModuleID}. Error: {e.Message}. Stacktrace: {e.StackTrace}");
+            }
+            return xml.ToString();
+        }
+
+        /// <summary>
+        /// Imports the additional data of an export. The scope is rebuilt for the target module.
+        /// Existing data (same scope and key) is skipped.
+        /// </summary>
+        private static void ImportAdditionalData(OpenContentModuleConfig module, XmlNode xml, int userId)
+        {
+            var items = xml.SelectNodes("additionaldata");
+            if (items == null) return;
+
+            var ctrl = new AdditionalDataController();
+            foreach (XmlNode item in items)
+            {
+                string scopeType = item.SelectSingleNode("scopeType")?.InnerText;
+                string key = item.SelectSingleNode("key")?.InnerText;
+                string json = item.SelectSingleNode("json")?.InnerText;
+                try
+                {
+                    if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(json)) continue;
+                    string scope = AdditionalDataUtils.GetScope(scopeType, module.PortalId, module.TabId, module.ModuleId, module.ViewModule.TabModuleId);
+                    if (!ctrl.ImportData(scope, key, json, userId))
+                    {
+                        App.Services.Logger.Info($"Additional data skipped because it already exists. Scope: {scope}. Key: {key}.");
+                    }
+                }
+                catch (Exception e)
+                {
+                    App.Services.Logger.Error($"Failed to import additional data. ScopeType: {scopeType}. Key: {key}. Error: {e.Message}. Stacktrace: {e.StackTrace}");
+                }
+            }
         }
 
         #region ModuleSearchBase

@@ -247,7 +247,7 @@ namespace Satrabel.OpenContent.Components.Form
                 JsonUtils.SimplifyJson(settingsJson, DnnLanguageUtils.GetCurrentCultureCode());
                 var settings = settingsJson.ToObject<SettingsDTO>();                
                 var form = formInfo["form"] as JObject;
-                return FormSubmit(form, settings, item);
+                return FormSubmit(form, settings, item, FormAttachmentPolicy.FromJson(formInfo["attachments"] as JObject));
             }
             else
             {
@@ -256,7 +256,7 @@ namespace Satrabel.OpenContent.Components.Form
                 return res;
             }
         }
-        public static JObject FormSubmit(JObject form, SettingsDTO settings, JObject item = null)
+        public static JObject FormSubmit(JObject form, SettingsDTO settings, JObject item = null, FormAttachmentPolicy attachmentPolicy = null)
         {
             if (form != null)
             {
@@ -347,12 +347,19 @@ namespace Satrabel.OpenContent.Components.Form
                                 }
                             }
                             var attachements = new List<Attachment>();
-                            if (form["Files"] is JArray)
+                            // Only attach files the server itself registered for this submission (uploaded in this request,
+                            // on this portal, in this module's form upload folder). form["Files"] is client-influenced and never trusted.
+                            if (attachmentPolicy != null)
                             {
-                                foreach (var fileItem in form["Files"] as JArray)
+                                foreach (var fileId in attachmentPolicy.FileIds)
                                 {
-                                    var file = FileManager.Instance.GetFile((int)fileItem["id"]);
-                                    attachements.Add(new Attachment(FileManager.Instance.GetFileContent(file), fileItem["name"].ToString()));
+                                    var file = FileManager.Instance.GetFile(fileId);
+                                    if (!attachmentPolicy.IsAllowed(file))
+                                    {
+                                        App.Services.Logger.Warn("Form attachment skipped (not allowed): file id " + fileId);
+                                        continue;
+                                    }
+                                    attachements.Add(new Attachment(FileManager.Instance.GetFileContent(file), file.FileName));
                                 }
                             }
                             string send = FormUtils.SendMail(from.ToString(), toEmails, reply?.ToString() ?? "", notification.CcEmails, notification.BccEmails, subject, body, attachements);

@@ -224,6 +224,7 @@
     <Compile Include="Components\FileIndexer\IFileIndexer.cs" />
     <Compile Include="Components\FileIndexer\TextFileIndexer.cs" />
     <Compile Include="Components\FormAPIController.cs" />
+    <Compile Include="Components\Form\FormAttachmentPolicy.cs" />
     <Compile Include="Components\Form\FormSubmitGuard.cs" />
     <Compile Include="Components\Form\FormUtils.cs" />
     <Compile Include="Components\Form\GenSettingsDTO.cs" />
