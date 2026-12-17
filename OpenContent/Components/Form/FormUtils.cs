@@ -128,9 +128,19 @@ namespace Satrabel.OpenContent.Components.Form
 
         public static string SendMail(string mailFrom, string mailTo, string replyTo, string subject, string body)
         {
-            return SendMail(mailFrom, mailTo, replyTo, "", "", subject, body);
+            return SendMail(mailFrom, mailTo, replyTo, "", "", subject, body, null);
         }
-        public static string SendMail(string mailFrom, string mailTo, string replyTo, string cc, string bcc, string subject, string body, List<Attachment> attachments = null)
+
+        /// <summary>
+        /// Sends mail without attachments. Dedicated overload for binary compatibility with callers
+        /// compiled before the optional <c>attachments</c> parameter existed.
+        /// </summary>
+        public static string SendMail(string mailFrom, string mailTo, string replyTo, string cc, string bcc, string subject, string body)
+        {
+            return SendMail(mailFrom, mailTo, replyTo, cc, bcc, subject, body, null);
+        }
+
+        public static string SendMail(string mailFrom, string mailTo, string replyTo, string cc, string bcc, string subject, string body, List<Attachment> attachments)
         {
 
             DotNetNuke.Services.Mail.MailPriority priority = DotNetNuke.Services.Mail.MailPriority.Normal;
@@ -239,7 +249,16 @@ namespace Satrabel.OpenContent.Components.Form
             return schemaJson;
         }
 
-        public static JObject FormSubmit(JObject formInfo, JObject item = null)
+        /// <summary>
+        /// Submits a form payload. Dedicated overload for binary compatibility with callers
+        /// compiled before the optional <c>item</c> parameter existed.
+        /// </summary>
+        public static JObject FormSubmit(JObject formInfo)
+        {
+            return FormSubmit(formInfo, (JObject)null);
+        }
+
+        public static JObject FormSubmit(JObject formInfo, JObject item)
         {
             if (formInfo["formSettings"] is JObject)
             {
@@ -256,7 +275,16 @@ namespace Satrabel.OpenContent.Components.Form
                 return res;
             }
         }
-        public static JObject FormSubmit(JObject form, SettingsDTO settings, JObject item = null)
+        /// <summary>
+        /// Submits form data with settings. Dedicated overload for binary compatibility with callers
+        /// compiled before the optional <c>item</c> parameter existed.
+        /// </summary>
+        public static JObject FormSubmit(JObject form, SettingsDTO settings)
+        {
+            return FormSubmit(form, settings, null);
+        }
+
+        public static JObject FormSubmit(JObject form, SettingsDTO settings, JObject item)
         {
             if (form != null)
             {

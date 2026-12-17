@@ -104,11 +104,21 @@ namespace Satrabel.OpenContent.Components.Json
         public static long MaxLargeListJsonLength { get; set; } = 2L * 1024 * 1024 * 1024;
 
         /// <summary>
+        /// Converts JSON to a dynamic model for Razor templates (legacy path).
+        /// Kept as a dedicated overload so older compiled callers (e.g. OpenForm) keep resolving
+        /// <c>JsonToDynamic(System.String)</c> after <c>supportLargeLists</c> was added.
+        /// </summary>
+        public static dynamic JsonToDynamic(string json)
+        {
+            return JsonToDynamic(json, false);
+        }
+
+        /// <summary>
         /// Converts JSON to a dynamic model for Razor templates.
         /// Default (<paramref name="supportLargeLists"/> false): System.Web.Helpers.Json.Decode (legacy).
         /// Opt-in via template manifest <c>supportLargeLists: true</c> (still capped by <see cref="MaxLargeListJsonLength"/>).
         /// </summary>
-        public static dynamic JsonToDynamic(string json, bool supportLargeLists = false)
+        public static dynamic JsonToDynamic(string json, bool supportLargeLists)
         {
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -123,10 +133,19 @@ namespace Satrabel.OpenContent.Components.Json
         }
 
         /// <summary>
+        /// Converts a <see cref="JToken"/> to a dynamic model (legacy path).
+        /// Dedicated overload for binary compatibility with single-argument callers.
+        /// </summary>
+        public static dynamic JsonToDynamic(JToken token)
+        {
+            return JsonToDynamic(token, false);
+        }
+
+        /// <summary>
         /// Converts a <see cref="JToken"/> to a dynamic model.
         /// Legacy path round-trips via ToString()+Decode; large-list path converts the token directly.
         /// </summary>
-        public static dynamic JsonToDynamic(JToken token, bool supportLargeLists = false)
+        public static dynamic JsonToDynamic(JToken token, bool supportLargeLists)
         {
             if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
             {
@@ -154,11 +173,21 @@ namespace Satrabel.OpenContent.Components.Json
         }
 
         /// <summary>
+        /// Converts JSON to a dictionary model for Handlebars templates (legacy path).
+        /// Kept as a dedicated overload so older compiled callers keep resolving
+        /// <c>JsonToDictionary(System.String)</c> after <c>supportLargeLists</c> was added.
+        /// </summary>
+        public static Dictionary<string, object> JsonToDictionary(string json)
+        {
+            return JsonToDictionary(json, false);
+        }
+
+        /// <summary>
         /// Converts JSON to a dictionary model for Handlebars templates.
         /// Default (<paramref name="supportLargeLists"/> false): JavaScriptSerializer (legacy).
         /// Opt-in via template manifest <c>supportLargeLists: true</c> (still capped by <see cref="MaxLargeListJsonLength"/>).
         /// </summary>
-        public static Dictionary<string, object> JsonToDictionary(string json, bool supportLargeLists = false)
+        public static Dictionary<string, object> JsonToDictionary(string json, bool supportLargeLists)
         {
             if (string.IsNullOrWhiteSpace(json))
             {
@@ -179,10 +208,19 @@ namespace Satrabel.OpenContent.Components.Json
         }
 
         /// <summary>
+        /// Converts a <see cref="JToken"/> to a dictionary model (legacy path).
+        /// Dedicated overload for binary compatibility with single-argument callers.
+        /// </summary>
+        public static Dictionary<string, object> JsonToDictionary(JToken token)
+        {
+            return JsonToDictionary(token, false);
+        }
+
+        /// <summary>
         /// Converts a <see cref="JToken"/> to a dictionary model.
         /// Legacy path round-trips via ToString()+JavaScriptSerializer; large-list path converts the token directly.
         /// </summary>
-        public static Dictionary<string, object> JsonToDictionary(JToken token, bool supportLargeLists = false)
+        public static Dictionary<string, object> JsonToDictionary(JToken token, bool supportLargeLists)
         {
             if (token == null || token.Type == JTokenType.Null || token.Type == JTokenType.Undefined)
             {
