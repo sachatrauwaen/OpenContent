@@ -14,6 +14,8 @@ using DotNetNuke.Entities.Modules;
 using DotNetNuke.Common;
 using Satrabel.OpenContent.Components;
 using Satrabel.OpenContent.Components.Alpaca;
+using Satrabel.OpenContent.Components.Dnn;
+using Satrabel.OpenContent.Components.Manifest;
 using Satrabel.OpenContent.Components.Render;
 using Satrabel.OpenContent.Components.UI;
 
@@ -28,6 +30,15 @@ namespace Satrabel.OpenContent
         protected override void OnInit(EventArgs e)
         {
             base.OnInit(e);
+            var moduleConfig = OpenContentModuleConfig.Create(ModuleConfiguration, PortalSettings);
+            var manifest = moduleConfig.Settings.Manifest;
+            if (!DnnPermissionsUtils.HasEditPermissions(
+                moduleConfig, manifest.GetEditRole(), manifest.GetEditRoleAllItems(), -1))
+            {
+                Visible = false;
+                return;
+            }
+
             var pageContext = new WebFormsPageContext(Page, this);
             
             string itemId = Request.QueryString["id"];
