@@ -1,4 +1,4 @@
-﻿using DotNetNuke.Common;
+using DotNetNuke.Common;
 using DotNetNuke.Common.Utilities;
 using DotNetNuke.Entities.Host;
 using DotNetNuke.Entities.Icons;
@@ -80,36 +80,71 @@ namespace Satrabel.OpenContent.Components
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Submit()
         {
-            SubmitDTO req = JsonConvert.DeserializeObject<SubmitDTO>(HttpContextSource.Current.Request.Form["data"].ToString());
+            var context = HttpContextSource.Current;
+            var dataField = context.Request.Form["data"];
+            if (string.IsNullOrEmpty(dataField))
+                return ErrorsResponse("Invalid submission data.");
+
+            SubmitDTO req;
+            try
+            {
+                req = JsonConvert.DeserializeObject<SubmitDTO>(dataField);
+            }
+            catch (JsonException)
+            {
+                return ErrorsResponse("Invalid submission data.");
+            }
+
+            JObject formDef;
+            JObject formSettingsJson;
+            string contextError;
+            if (!FormSubmitGuard.TryGetFormContext(ActiveModule, out formDef, out formSettingsJson, out contextError))
+                return ErrorsResponse(contextError);
+
+            if (req?.form == null)
+                return ErrorsResponse("Invalid submission data.");
+
             var form = req.form;
-            var data = new JObject();
-            data["form"] = req.form;
-            string jsonSettings = ActiveModule.ModuleSettings["formsettings"] as string;
-            if (!string.IsNullOrEmpty(jsonSettings))
+            form.Remove("Files");
+            form.Remove("formSettings");
+
+            var data = new JObject { ["form"] = form };
+            data["formSettings"] = formSettingsJson;
+
+            if (formSettingsJson["Settings"]?["Captcha"]?.Value<bool>() == true)
             {
-                data["formSettings"] = JObject.Parse(jsonSettings);
+                if (form?["captcha"] == null || string.IsNullOrEmpty(form["captcha"].Value<string>()))
+                    return ErrorsResponse("Captcha is required.");
+                if (!IsValid(form["captcha"].Value<string>()))
+                    return ErrorsResponse("Captcha is not valid.");
             }
 
-            if (data["formSettings"] != null && data["formSettings"]["Settings"]["Captcha"] != null && data["formSettings"]["Settings"]["Captcha"].Value<bool>())
+            if (formDef["schema"]?["properties"]?["captcha"] == null)
+                form.Remove("captcha");
 
+            try
             {
-                if (data["form"]["captcha"] == null || string.IsNullOrEmpty(data["form"]["captcha"].Value<string>()))
-                {
-                    return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string>() { "Captcha is required." } });
-                }
-                if (!IsValid(data["form"]["captcha"].Value<string>()))
-                {
-                    return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string>() { "Captcha is not valid." } });
-                }
-
+                form = OpenContentWriteUtils.SanitizeWithDefinition(form, formDef);
             }
+            catch (DataNotValidException ex)
+            {
+                return ErrorsResponse(ex.Message);
+            }
+
+            data["form"] = form;
+
             var statuses = new List<FilesStatus>();
             try
             {
-                //todo can we eliminate the HttpContext here
-                UploadWholeFile(HttpContextSource.Current, statuses);
                 var files = new JArray();
-                form["Files"] = files;
+                if (form != null)
+                    form["Files"] = files;
+                //only accept uploaded files when the form definition contains a file field
+                if (HasFileField(formDef["options"]))
+                {
+                    //todo can we eliminate the HttpContext here
+                    UploadWholeFile(HttpContextSource.Current, statuses);
+                }
                 int i = 1;
                 foreach (var item in statuses)
                 {
@@ -129,24 +164,10 @@ namespace Satrabel.OpenContent.Components
             try
             {
                 var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
-                OpenContentSettings settings = ActiveModule.OpenContentSettings();
-                if (settings.TemplateAvailable && req.form != null)
-                {
-                    var formDef = new FormBuilder(settings.TemplateDir).BuildForm("form");
-                    req.form = OpenContentWriteUtils.SanitizeWithDefinition(req.form, formDef);
-                    data["form"] = req.form;
-                }
-
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
                 var dsItem = ds.Get(dsContext, req.id);
-                string action = string.IsNullOrEmpty(req.action) ? "FormSubmit" : req.action;
-                if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, action))
-                {
-                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
-                }
-
-                var res = ds.Action(dsContext, action, dsItem, data);
+                var res = ds.Action(dsContext, string.IsNullOrEmpty(req.action) ? "FormSubmit" : req.action, dsItem, data);
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
             catch (Exception exc)
@@ -154,6 +175,35 @@ namespace Satrabel.OpenContent.Components
                 App.Services.Logger.Error(exc);
                 return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
             }
+        }
+
+        private HttpResponseMessage ErrorsResponse(string message)
+        {
+            return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string> { message } });
+        }
+
+        /// <summary>
+        /// Checks (recursively) whether the Alpaca options contain a field of type "file".
+        /// </summary>
+        private static bool HasFileField(JToken options)
+        {
+            var fields = options?["fields"] as JObject;
+            if (fields != null)
+            {
+                foreach (var prop in fields.Properties())
+                {
+                    var fieldOptions = prop.Value as JObject;
+                    if (fieldOptions == null) continue;
+
+                    var type = fieldOptions["type"]?.Type == JTokenType.String ? fieldOptions["type"].Value<string>() : null;
+                    if (string.Equals(type, "file", StringComparison.OrdinalIgnoreCase))
+                        return true;
+
+                    if (HasFileField(fieldOptions) || HasFileField(fieldOptions["items"]))
+                        return true;
+                }
+            }
+            return false;
         }
 
         private bool IsValid(string userData)
