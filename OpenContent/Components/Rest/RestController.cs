@@ -2,6 +2,7 @@
 using DotNetNuke.Security;
 using DotNetNuke.Web.Api;
 using Newtonsoft.Json.Linq;
+using Satrabel.OpenContent.Components.Alpaca;
 using Satrabel.OpenContent.Components.Datasource;
 using Satrabel.OpenContent.Components.Logging;
 using System;
@@ -330,6 +331,10 @@ namespace Satrabel.OpenContent.Components.Rest
                 JToken res = null;
                 if (dsItem != null)
                 {
+                    if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, memberAction))
+                    {
+                        return Request.CreateResponse(HttpStatusCode.BadRequest);
+                    }
                     res = ds.Action(dsContext, memberAction, dsItem, value);
                 }
 

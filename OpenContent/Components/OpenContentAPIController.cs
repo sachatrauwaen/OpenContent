@@ -860,6 +860,10 @@ namespace Satrabel.OpenContent.Components
                 {
                     return Request.CreateResponse(HttpStatusCode.Unauthorized);
                 }
+                if (!OpenContentWriteUtils.IsAllowedDataSourceAction(ds, dsContext, dsItem, req.action))
+                {
+                    return Request.CreateResponse(HttpStatusCode.BadRequest);
+                }
                 try
                 {
                     var res = ds.Action(dsContext, req.action, dsItem, req.form);
@@ -963,7 +967,7 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateSettings(JObject json)
@@ -1011,7 +1015,7 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateQuerySettings(JObject json)
@@ -1039,7 +1043,7 @@ namespace Satrabel.OpenContent.Components
             }
         }
 
-        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
+        [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.Admin)]
         [ValidateAntiForgeryToken]
         [HttpPost]
         public HttpResponseMessage UpdateBuilder(JObject json)

@@ -1,6 +1,6 @@
 <dotnetnuke type="Package" version="5.0">
   <packages>
-    <package name="OpenContent" type="Module" version="05.02.05">
+    <package name="OpenContent" type="Module" version="05.03.04">
       <friendlyName>OpenContent</friendlyName>
       <description>OpenContent module by Satrabel.be</description>
       <iconFile>~/DesktopModules/OpenContent/Images/icon_extensions.png</iconFile>
@@ -239,24 +239,13 @@
                     <helpUrl />
                     <viewOrder>0</viewOrder>
                     <supportsPopUps>True</supportsPopUps>
-                  </moduleControl>
-                  <moduleControl>
-                    <controlKey>Swagger</controlKey>
-                    <controlSrc>DesktopModules/OpenContent/Swagger.ascx</controlSrc>
-                    <supportsPartialRendering>False</supportsPartialRendering>
-                    <controlTitle>Rest Api</controlTitle>
-                    <controlType>Admin</controlType>
-                    <iconFile />
-                    <helpUrl />
-                    <viewOrder>0</viewOrder>
-                    <supportsPopUps>True</supportsPopUps>
-                  </moduleControl>
+                  </moduleControl>                 
                   <moduleControl>
                     <controlKey>Submissions</controlKey>
                     <controlSrc>DesktopModules/OpenContent/Submissions.ascx</controlSrc>
                     <supportsPartialRendering>False</supportsPartialRendering>
                     <controlTitle>Submissions</controlTitle>
-                    <controlType>View</controlType>
+                    <controlType>Edit</controlType>
                     <iconFile />
                     <helpUrl />
                     <viewOrder>0</viewOrder>

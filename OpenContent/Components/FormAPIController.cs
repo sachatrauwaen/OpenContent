@@ -7,6 +7,7 @@ using DotNetNuke.Services.Authentication.OAuth;
 using DotNetNuke.Services.Cache;
 using DotNetNuke.Services.FileSystem;
 using DotNetNuke.Web.Api;
+using DotNetNuke.Web.Api.Internal;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Satrabel.OpenContent.Components.Alpaca;
@@ -39,6 +40,7 @@ namespace Satrabel.OpenContent.Components
         private const string BACKGROUNDIMAGE = "";
         private static string separator = ":-:";
 
+        internal const string FormSubmitAction = "FormSubmit";
         internal const string KEY = "captcha";
         private const int EXPIRATIONDEFAULT = 120;
         private const int LENGTHDEFAULT = 6;
@@ -74,47 +76,90 @@ namespace Satrabel.OpenContent.Components
         }
 
         [HttpPost]
+        [IFrameSupportedValidateAntiForgeryToken]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
         public HttpResponseMessage Submit()
         {
-            SubmitDTO req = JsonConvert.DeserializeObject<SubmitDTO>(HttpContextSource.Current.Request.Form["data"].ToString());
-            var form = req.form;
-            var data = new JObject();
-            data["form"] = req.form;
-            string jsonSettings = ActiveModule.ModuleSettings["formsettings"] as string;
-            if (!string.IsNullOrEmpty(jsonSettings))
-            {
-                data["formSettings"] = JObject.Parse(jsonSettings);
-            }
+            var context = HttpContextSource.Current;
+            var dataField = context.Request.Form["data"];
+            if (string.IsNullOrEmpty(dataField))
+                return ErrorsResponse("Invalid submission data.");
 
-            if (data["formSettings"] != null && data["formSettings"]["Settings"]["Captcha"] != null && data["formSettings"]["Settings"]["Captcha"].Value<bool>())
-
-            {
-                if (data["form"]["captcha"] == null || string.IsNullOrEmpty(data["form"]["captcha"].Value<string>()))
-                {
-                    return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string>() { "Captcha is required." } });
-                }
-                if (!IsValid(data["form"]["captcha"].Value<string>()))
-                {
-                    return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string>() { "Captcha is not valid." } });
-                }
-
-            }
-            var statuses = new List<FilesStatus>();
+            SubmitDTO req;
             try
             {
-                //todo can we eliminate the HttpContext here
-                UploadWholeFile(HttpContextSource.Current, statuses);
+                req = JsonConvert.DeserializeObject<SubmitDTO>(dataField);
+            }
+            catch (JsonException)
+            {
+                return ErrorsResponse("Invalid submission data.");
+            }
+
+            JObject formDef;
+            JObject formSettingsJson;
+            string contextError;
+            if (!FormSubmitGuard.TryGetFormContext(ActiveModule, out formDef, out formSettingsJson, out contextError))
+                return ErrorsResponse(contextError);
+
+            if (req?.form == null)
+                return ErrorsResponse("Invalid submission data.");
+
+            // FormSubmit is the only action this endpoint may trigger (it is reachable with View permission only).
+            if (!string.IsNullOrEmpty(req.action) && !string.Equals(req.action, FormSubmitAction, StringComparison.Ordinal))
+                return ErrorsResponse("Invalid submission data.");
+
+            var form = req.form;
+            form.Remove("Files");
+            form.Remove("formSettings");
+
+            var data = new JObject { ["form"] = form };
+            data["formSettings"] = formSettingsJson;
+
+            if (formSettingsJson["Settings"]?["Captcha"]?.Value<bool>() == true)
+            {
+                if (form?["captcha"] == null || string.IsNullOrEmpty(form["captcha"].Value<string>()))
+                    return ErrorsResponse("Captcha is required.");
+                if (!IsValid(form["captcha"].Value<string>()))
+                    return ErrorsResponse("Captcha is not valid.");
+            }
+
+            if (formDef["schema"]?["properties"]?["captcha"] == null)
+                form.Remove("captcha");
+
+            try
+            {
+                form = OpenContentWriteUtils.SanitizeWithDefinition(form, formDef);
+            }
+            catch (DataNotValidException ex)
+            {
+                return ErrorsResponse(ex.Message);
+            }
+
+            data["form"] = form;
+
+            var statuses = new List<FilesStatus>();
+            var uploadedFileIds = new List<int>();
+            try
+            {
                 var files = new JArray();
-                form["Files"] = files;
+                if (form != null)
+                    form["Files"] = files;
+                //only accept uploaded files when the form definition contains a file field
+                if (HasFileField(formDef["options"]))
+                {
+                    //todo can we eliminate the HttpContext here
+                    UploadWholeFile(HttpContextSource.Current, statuses);
+                }
                 int i = 1;
                 foreach (var item in statuses)
                 {
+                    if (!item.success || item.id <= 0) continue;
                     var file = new JObject();
                     file["id"] = item.id;
                     file["name"] = item.name;
                     file["url"] = FormUtils.ToAbsoluteUrl(item.url);
                     files.Add(file);
+                    uploadedFileIds.Add(item.id);
                     //form["File"+i] = OpenFormUtils.ToAbsoluteUrl(item.url);                    
                     i++;
                 }
@@ -123,6 +168,9 @@ namespace Satrabel.OpenContent.Components
             {
                 App.Services.Logger.Error(exc);
             }
+            // Only files uploaded in this request (this portal, this module's form folder) may be attached to notifications.
+            data["attachments"] = new FormAttachmentPolicy(PortalSettings.PortalId, ActiveModule.ModuleID, uploadedFileIds).ToJson();
+
             try
             {
 
@@ -130,7 +178,7 @@ namespace Satrabel.OpenContent.Components
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
                 var dsItem = ds.Get(dsContext, req.id);
-                var res = ds.Action(dsContext, string.IsNullOrEmpty(req.action) ? "FormSubmit" : req.action, dsItem, data);
+                var res = ds.Action(dsContext, FormSubmitAction, dsItem, data);
                 return Request.CreateResponse(HttpStatusCode.OK, res);
             }
             catch (Exception exc)
@@ -138,6 +186,35 @@ namespace Satrabel.OpenContent.Components
                 App.Services.Logger.Error(exc);
                 return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
             }
+        }
+
+        private HttpResponseMessage ErrorsResponse(string message)
+        {
+            return Request.CreateResponse(HttpStatusCode.OK, new { errors = new List<string> { message } });
+        }
+
+        /// <summary>
+        /// Checks (recursively) whether the Alpaca options contain a field of type "file".
+        /// </summary>
+        private static bool HasFileField(JToken options)
+        {
+            var fields = options?["fields"] as JObject;
+            if (fields != null)
+            {
+                foreach (var prop in fields.Properties())
+                {
+                    var fieldOptions = prop.Value as JObject;
+                    if (fieldOptions == null) continue;
+
+                    var type = fieldOptions["type"]?.Type == JTokenType.String ? fieldOptions["type"].Value<string>() : null;
+                    if (string.Equals(type, "file", StringComparison.OrdinalIgnoreCase))
+                        return true;
+
+                    if (HasFileField(fieldOptions) || HasFileField(fieldOptions["items"]))
+                        return true;
+                }
+            }
+            return false;
         }
 
         private bool IsValid(string userData)
@@ -174,10 +251,6 @@ namespace Satrabel.OpenContent.Components
                 {
                     string uploadfolder = "OpenContent/FormFiles/" + ActiveModule.ModuleID;
 
-                    if (!string.IsNullOrEmpty(context.Request.Form["uploadfolder"]))
-                    {
-                        uploadfolder = context.Request.Form["uploadfolder"];
-                    }
                     var userFolder = _folderManager.GetFolder(PortalSettings.PortalId, uploadfolder);
                     if (userFolder == null)
                     {

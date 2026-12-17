@@ -10,7 +10,6 @@ using Satrabel.OpenContent.Components.Json;
 using Satrabel.OpenContent.Components.Localization;
 using Satrabel.OpenContent.Components.Manifest;
 using Satrabel.OpenContent.Components.Querying;
-using Satrabel.OpenContent.Components.Rest.Swagger;
 using Satrabel.OpenContent.Components.TemplateHelpers;
 using System;
 using System.Collections.Generic;

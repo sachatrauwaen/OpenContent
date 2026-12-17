@@ -749,7 +749,8 @@ namespace Satrabel.OpenContent.Components.Render
                         title,
                         isListPageRequest ? "~/DesktopModules/OpenContent/images/addcontent2.png" : "~/DesktopModules/OpenContent/images/editcontent2.png",
                         isDetailPageRequest ? RenderContext.EditUrl("id", _renderinfo.DetailItemId) : RenderContext.EditUrl(),
-                        ActionType.Add
+                        ActionType.Add,
+                        SecurityAccessLevel.EditRights
                         )
                     );
             }
@@ -766,7 +767,8 @@ namespace Satrabel.OpenContent.Components.Render
                                 addData.Value.Title,
                                 "~/DesktopModules/OpenContent/images/editcontent2.png",
                                 RenderContext.EditUrl("key", addData.Key, "EditAddData"),
-                                ActionType.Edit
+                                ActionType.Edit,
+                                SecurityAccessLevel.EditRights
                             )
                         );
                     }
@@ -777,7 +779,8 @@ namespace Satrabel.OpenContent.Components.Render
                                 addData.Value.Title,
                                 "~/DesktopModules/OpenContent/images/editcontent2.png",
                                 DnnUrlUtils.NavigateUrl(addData.Value.DataTabId),
-                                ActionType.Edit
+                                ActionType.Edit,
+                                SecurityAccessLevel.EditRights
                             )
                         );
                     }
@@ -792,7 +795,8 @@ namespace Satrabel.OpenContent.Components.Render
                         "Submissions",
                         "~/DesktopModules/OpenContent/images/editcontent2.png",
                         RenderContext.EditUrl("Submissions"),
-                        ActionType.Edit
+                        ActionType.Edit,
+                        SecurityAccessLevel.EditRights
                     )
                 );
             }
