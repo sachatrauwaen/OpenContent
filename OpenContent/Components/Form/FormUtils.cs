@@ -365,12 +365,13 @@ namespace Satrabel.OpenContent.Components.Form
                             string send = FormUtils.SendMail(from.ToString(), toEmails, reply?.ToString() ?? "", notification.CcEmails, notification.BccEmails, subject, body, attachements);
                             if (!string.IsNullOrEmpty(send))
                             {
-                                errors.Add("From:" + from.ToString() + " - To:" + toEmails + " - " + send);
+                                App.Services.Logger.Error("Email notification failed: " + send);
+                                errors.Add("Email notification failed.");
                             }
                         }
                         catch (Exception exc)
                         {
-                            errors.Add("Error in Email Notification " + (settings.Notifications.IndexOf(notification) + 1) + " : " + exc.Message);
+                            errors.Add("Email notification failed.");
                             App.Services.Logger.Error(exc);
                         }
                     }

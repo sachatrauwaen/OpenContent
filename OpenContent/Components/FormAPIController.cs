@@ -71,7 +71,7 @@ namespace Satrabel.OpenContent.Components
             catch (Exception exc)
             {
                 LoggingUtils.ProcessApiLoadException(this, exc);
-                return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
+                return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, "Could not load the form.");
             }
         }
 
@@ -184,7 +184,7 @@ namespace Satrabel.OpenContent.Components
             catch (Exception exc)
             {
                 App.Services.Logger.Error(exc);
-                return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, exc);
+                return Request.CreateErrorResponse(HttpStatusCode.InternalServerError, "Could not process the form.");
             }
         }
 
