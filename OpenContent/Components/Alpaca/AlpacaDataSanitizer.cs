@@ -26,7 +26,7 @@ namespace Satrabel.OpenContent.Components.Alpaca
         {
             if (string.IsNullOrEmpty(title))
                 return title;
-            return PortalSecurity.Instance.InputFilter(title, SanitizeFlags);
+            return new PortalSecurity().InputFilter(title, SanitizeFlags);
         }
 
         private sealed class SanitizeResult
@@ -313,7 +313,7 @@ namespace Satrabel.OpenContent.Components.Alpaca
         {
             if (string.IsNullOrEmpty(value))
                 return value;
-            return PortalSecurity.Instance.InputFilter(value, SanitizeFlags);
+            return new PortalSecurity().InputFilter(value, SanitizeFlags);
         }
 
         private static void DeepSanitizeStrings(JToken token)
