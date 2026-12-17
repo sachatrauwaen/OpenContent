@@ -25,6 +25,11 @@ namespace Satrabel.OpenContent.Components.Rest.V2
 
     public class RestController : DnnApiController
     {
+        private static bool IsSubmissionsCollection(string collection)
+        {
+            return string.Equals(collection, "Submissions", StringComparison.OrdinalIgnoreCase);
+        }
+
         //[ValidateAntiForgeryToken]
         [SupportedModules("OpenContent")]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
@@ -33,6 +38,9 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             try
             {
                 var collection = entity;
+                if (IsSubmissionsCollection(collection))
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
+
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
 
                 JObject reqOptions = null;
@@ -98,6 +106,9 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             try
             {
                 var collection = entity;
+                if (IsSubmissionsCollection(collection))
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
+
                 RestSelect restSelect = new RestSelect()
                 {
                     PageIndex = pageIndex,
@@ -188,6 +199,9 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             try
             {
                 var collection = entity;
+                if (IsSubmissionsCollection(collection))
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
+
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
 
                 var manifest = module.Settings.Manifest;
