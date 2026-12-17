@@ -43,7 +43,7 @@ namespace Satrabel.OpenContent.Components
                 OpenContentSettings settings = viewModule.OpenContentSettings();
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
                 string collection;
-                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, App.Config.DefaultCollection, out collection);
+                var collectionFailure = Request.TryReadCollection(module, App.Config.DefaultCollection, out collection);
                 if (collectionFailure != null)
                     return collectionFailure;
                 //if (!module.HasAllUsersViewPermissions())
@@ -109,7 +109,7 @@ namespace Satrabel.OpenContent.Components
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
                 string collection;
-                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, App.Config.DefaultCollection, out collection);
+                var collectionFailure = Request.TryReadCollection(module, App.Config.DefaultCollection, out collection);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -187,7 +187,7 @@ namespace Satrabel.OpenContent.Components
                 OpenContentSettings settings = viewModule.OpenContentSettings();
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
                 string collection;
-                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                var collectionFailure = Request.TryReadCollection(module, entity, out collection);
                 if (collectionFailure != null)
                     return collectionFailure;
 

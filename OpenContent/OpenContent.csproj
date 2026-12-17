@@ -222,6 +222,9 @@
     <Compile Include="Components\Datasource\IDataIndex.cs" />
     <Compile Include="Components\Dnn\DnnPermissionsUtils.cs" />
     <Compile Include="Components\Dnn\OpenContentCollectionAccess.cs" />
+    <Compile Include="Components\Datasource\CollectionWriteSessionFactory.cs" />
+    <Compile Include="Components\Manifest\CollectionResolver.cs" />
+    <Compile Include="Components\Rest\CollectionApi.cs" />
     <Compile Include="Components\FileIndexer\IFileIndexer.cs" />
     <Compile Include="Components\FileIndexer\TextFileIndexer.cs" />
     <Compile Include="Components\FormAPIController.cs" />

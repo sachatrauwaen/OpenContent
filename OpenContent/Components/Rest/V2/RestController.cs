@@ -34,7 +34,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 string collection;
-                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                var collectionFailure = Request.TryReadCollection(module, entity, out collection);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -102,7 +102,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 string collection;
-                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                var collectionFailure = Request.TryReadCollection(module, entity, out collection);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -197,7 +197,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
 
                 var manifest = module.Settings.Manifest;
-                if (manifest.AdditionalDataDefined(entity))
+                if (manifest?.AdditionalDataDefined(entity) == true)
                 {
                     var dataManifest = manifest.AdditionalDataDefinition[entity];
                     var res = new JObject();
@@ -234,7 +234,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(module, entity, id, true, out session);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -291,7 +291,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(module, entity, id, true, out session);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -328,7 +328,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, null, false, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(module, entity, null, false, out session);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -352,7 +352,7 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(module, entity, id, true, out session);
                 if (collectionFailure != null)
                     return collectionFailure;
 

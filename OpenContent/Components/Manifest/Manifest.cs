@@ -149,10 +149,8 @@ namespace Satrabel.OpenContent.Components.Manifest
 
         public bool AdditionalDataDefined(string key = "")
         {
-            if (key == "")
-                return AdditionalDataDefinition != null;
-            else
-                return AdditionalDataDefinition.ContainsKey(key.ToLowerInvariant());
+            return AdditionalDataDefinition != null && key != null
+                && (key == "" || AdditionalDataDefinition.ContainsKey(key));
         }
     }
 }

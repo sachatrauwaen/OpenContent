@@ -183,6 +183,9 @@
     <Compile Include="Components\Datasource\search\StringRuleValue.cs" />
     <Compile Include="Components\DnnEntitiesAPIController.cs" />
     <Compile Include="Components\Dnn\OpenContentCollectionAccess.cs" />
+    <Compile Include="Components\Datasource\CollectionWriteSessionFactory.cs" />
+    <Compile Include="Components\Manifest\CollectionResolver.cs" />
+    <Compile Include="Components\Rest\CollectionApi.cs" />
     <Compile Include="Components\Dnn\DnnFileUtils.cs" />
     <Compile Include="Components\Dnn\DnnLanguageUtils.cs" />
     <Compile Include="Components\Dnn\DnnUrlUtils.cs" />

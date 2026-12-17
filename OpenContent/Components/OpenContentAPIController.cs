@@ -542,13 +542,14 @@ namespace Satrabel.OpenContent.Components
         {
             var module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
             var res = new List<LookupResultDTO>();
-            string collection;
-            var collectionFailure = OpenContentCollectionAccess.TryResolveEditCollection(Request, module, req.collection, -1, out collection);
-            if (collectionFailure != null)
-                return collectionFailure;
-
             try
             {
+                var collection = CollectionResolver.Resolve(module.Settings, req?.collection, CollectionSource.Entity);
+                if (collection == null)
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
+                if (!OpenContentCollectionAccess.HasCollectionEditAccess(module, collection, -1))
+                    return Request.CreateResponse(HttpStatusCode.Unauthorized);
+
                 IDataSource ds = DataSourceManager.GetDataSource(module.Settings.Manifest.DataSource);
                 var dsContext = OpenContentUtils.CreateDataContext(module, UserInfo.UserID);
                 dsContext.Collection = collection;

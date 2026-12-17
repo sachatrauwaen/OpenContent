@@ -440,15 +440,15 @@ namespace Satrabel.OpenContent.Components.Render
 
         protected bool IsEditAllowed(int createdByUser)
         {
-            string editRole = _manifest.GetEditRole();
-            return (IsEditMode || DnnPermissionsUtils.HasEditRole(_module, editRole, _manifest.GetEditRoleAllItems(), createdByUser)) // edit Role can edit without being in edit mode
-                    && DnnPermissionsUtils.HasEditPermissions(_module, editRole, _manifest.GetEditRoleAllItems(), createdByUser);
+            // An edit role can edit without being in edit mode.
+            return OpenContentCollectionAccess.HasCollectionEditAccess(
+                _module, _manifest, _collection, createdByUser, IsEditMode);
         }
 
         protected bool HasEditPermissions(int createdByUser)
         {
-            string editRole = _manifest.GetEditRole();
-            return DnnPermissionsUtils.HasEditPermissions(_module, editRole, _manifest.GetEditRoleAllItems(), createdByUser);
+            return OpenContentCollectionAccess.HasCollectionEditAccess(
+                _module, _manifest, _collection, createdByUser, true);
         }
 
         protected string GetCurrentCultureCode()

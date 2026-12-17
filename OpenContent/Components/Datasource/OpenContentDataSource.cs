@@ -207,13 +207,13 @@ namespace Satrabel.OpenContent.Components.Datasource
 
         public virtual IDataItems GetAll(DataSourceContext context, Select selectQuery)
         {
-            if (!OpenContentCollectionAccess.CanReadCollectionInContext(context))
-                return new DefaultDataItems() { Items = new List<IDataItem>(), Total = 0 };
-
             if (selectQuery == null)
             {
                 return GetAll(context);
             }
+
+            if (!OpenContentCollectionAccess.CanReadCollectionInContext(context))
+                return new DefaultDataItems() { Items = new List<IDataItem>(), Total = 0 };
 
             SelectQueryDefinition def = BuildQuery(context, selectQuery);
             OpenContentController ctrl = new OpenContentController(context.PortalId);

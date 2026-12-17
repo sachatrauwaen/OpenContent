@@ -76,6 +76,12 @@
     </Otherwise>
   </Choose>
   <ItemGroup>
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="CollectionResolverTests.cs" />
+    <Compile Include="OpenContentCollectionAccessTests.cs" />
     <Compile Include="HandlebarsTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>

@@ -35,7 +35,8 @@ namespace Satrabel.OpenContent.Components.Rest
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 string collection;
-                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                var collectionFailure = Request.TryReadCollection(
+                    module, entity, out collection, CollectionSource.LegacyRead);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -99,7 +100,8 @@ namespace Satrabel.OpenContent.Components.Rest
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 string collection;
-                var collectionFailure = OpenContentCollectionAccess.TryResolveReadCollection(Request, module, entity, out collection);
+                var collectionFailure = Request.TryReadCollection(
+                    module, entity, out collection, CollectionSource.LegacyRead);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -169,7 +171,7 @@ namespace Satrabel.OpenContent.Components.Rest
                         item["id"] = item["Context"]["Id"];
                         //JsonUtils.IdJson(item);
                     }
-                    res[entity] = model[collection] ?? model["Items"];
+                    res[entity] = model["Items"];
                     res["meta"]["total"] = dsItems.Total;
                     return Request.CreateResponse(HttpStatusCode.OK, res);
                 }
@@ -194,8 +196,7 @@ namespace Satrabel.OpenContent.Components.Rest
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
 
                 var manifest = module.Settings.Manifest;
-                TemplateManifest templateManifest = module.Settings.Template;
-                if (manifest.AdditionalDataDefined(entity))
+                if (manifest?.AdditionalDataDefined(entity) == true)
                 {
                     var dataManifest = manifest.AdditionalDataDefinition[entity];
                     //string scope = AdditionalDataUtils.GetScope(dataManifest, PortalSettings.PortalId, ActiveModule.TabID, module.ModuleID, ActiveModule.TabModuleID);
@@ -239,7 +240,8 @@ namespace Satrabel.OpenContent.Components.Rest
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(
+                    module, entity, id, true, out session, CollectionSource.LegacyWrite);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -282,7 +284,8 @@ namespace Satrabel.OpenContent.Components.Rest
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(
+                    module, entity, id, true, out session, CollectionSource.LegacyWrite);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -318,7 +321,8 @@ namespace Satrabel.OpenContent.Components.Rest
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, null, false, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(
+                    module, entity, null, false, out session, CollectionSource.LegacyWrite);
                 if (collectionFailure != null)
                     return collectionFailure;
 
@@ -332,7 +336,7 @@ namespace Satrabel.OpenContent.Components.Rest
                 var items = new JArray();
                 if (dsItem != null)
                 {
-                    var mf = new ModelFactorySingle(dsItem, module, session.Collection);
+                    var mf = new ModelFactorySingle(dsItem, module, dsContext.Collection);
                     var model = mf.GetModelAsJson(false);
                     items.Add(model);
                     model["id"] = dsContext.Id;
@@ -366,7 +370,8 @@ namespace Satrabel.OpenContent.Components.Rest
             {
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 CollectionWriteSession session;
-                var collectionFailure = OpenContentCollectionAccess.TryBeginCollectionWrite(Request, module, UserInfo.UserID, entity, id, true, out session);
+                var collectionFailure = Request.TryBeginCollectionWrite(
+                    module, entity, id, true, out session, CollectionSource.LegacyWrite);
                 if (collectionFailure != null)
                     return collectionFailure;
 
