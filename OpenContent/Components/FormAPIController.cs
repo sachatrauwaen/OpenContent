@@ -125,7 +125,7 @@ namespace Satrabel.OpenContent.Components
 
             if (formDef["schema"]?["properties"]?["captcha"] == null)
                 form.Remove("captcha");
-
+            /*
             try
             {
                 form = OpenContentWriteUtils.SanitizeWithDefinition(form, formDef);
@@ -134,7 +134,7 @@ namespace Satrabel.OpenContent.Components
             {
                 return ErrorsResponse(ex.Message);
             }
-
+            */
             data["form"] = form;
 
             var statuses = new List<FilesStatus>();
