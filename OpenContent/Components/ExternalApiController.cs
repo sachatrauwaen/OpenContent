@@ -181,6 +181,9 @@ namespace Satrabel.OpenContent.Components
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
 
                 var collection = entity;
+                if (string.Equals(collection, "Submissions", StringComparison.OrdinalIgnoreCase))
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
+
                 RestSelect restSelect = new RestSelect()
                 {
                     PageIndex = pageIndex,
