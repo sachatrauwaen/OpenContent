@@ -106,6 +106,9 @@ namespace Satrabel.OpenContent.Components.Manifest
         [JsonProperty(PropertyName = "usePublishTime")]
         public bool UsePublishTime { get; set; }
 
+        [JsonProperty(PropertyName = "submissionsPublic")]
+        public bool SubmissionsPublic { get; set; }
+
         public bool HasTemplates => (Templates != null);
         public FolderUri ManifestDir { get; set; }
 
@@ -153,6 +156,12 @@ namespace Satrabel.OpenContent.Components.Manifest
                 return AdditionalDataDefinition != null;
             else
                 return AdditionalDataDefinition.ContainsKey(key.ToLowerInvariant());
+        }
+
+        public bool IsSubmissionsBlocked(string collection)
+        {
+            return string.Equals(collection, "Submissions", StringComparison.OrdinalIgnoreCase)
+                && !SubmissionsPublic;
         }
     }
 }

@@ -181,8 +181,6 @@ namespace Satrabel.OpenContent.Components
                 var viewModule = DnnUtils.GetDnnModule(tabId, moduleId);
 
                 var collection = entity;
-                if (string.Equals(collection, "Submissions", StringComparison.OrdinalIgnoreCase))
-                    return Request.CreateResponse(HttpStatusCode.NotFound);
 
                 RestSelect restSelect = new RestSelect()
                 {
@@ -200,6 +198,8 @@ namespace Satrabel.OpenContent.Components
 
                 OpenContentSettings settings = viewModule.OpenContentSettings();
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(viewModule, PortalSettings);
+                if (module.Settings.Manifest.IsSubmissionsBlocked(collection))
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
                 //if (!module.HasAllUsersViewPermissions())
                 //{
                 //    return Request.CreateResponse(HttpStatusCode.Unauthorized);

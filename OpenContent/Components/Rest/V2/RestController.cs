@@ -25,11 +25,6 @@ namespace Satrabel.OpenContent.Components.Rest.V2
 
     public class RestController : DnnApiController
     {
-        private static bool IsSubmissionsCollection(string collection)
-        {
-            return string.Equals(collection, "Submissions", StringComparison.OrdinalIgnoreCase);
-        }
-
         //[ValidateAntiForgeryToken]
         [SupportedModules("OpenContent")]
         [DnnModuleAuthorize(AccessLevel = SecurityAccessLevel.View)]
@@ -38,10 +33,9 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             try
             {
                 var collection = entity;
-                if (IsSubmissionsCollection(collection))
-                    return Request.CreateResponse(HttpStatusCode.NotFound);
-
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                if (module.Settings.Manifest.IsSubmissionsBlocked(collection))
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
 
                 JObject reqOptions = null;
                 //if (!string.IsNullOrEmpty(req.options))
@@ -106,7 +100,11 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             try
             {
                 var collection = entity;
-                if (IsSubmissionsCollection(collection))
+                ModuleInfo activeModule = ActiveModule;
+
+                OpenContentSettings settings = activeModule.OpenContentSettings();
+                OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                if (module.Settings.Manifest.IsSubmissionsBlocked(collection))
                     return Request.CreateResponse(HttpStatusCode.NotFound);
 
                 RestSelect restSelect = new RestSelect()
@@ -122,11 +120,6 @@ namespace Satrabel.OpenContent.Components.Rest.V2
                 {
                     restSelect.Sort = JsonConvert.DeserializeObject<List<RestSort>>(sort);
                 }
-
-                ModuleInfo activeModule = ActiveModule;
-
-                OpenContentSettings settings = activeModule.OpenContentSettings();
-                OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
                 JObject reqOptions = null;
 
                 if (module.IsListMode())
@@ -199,10 +192,9 @@ namespace Satrabel.OpenContent.Components.Rest.V2
             try
             {
                 var collection = entity;
-                if (IsSubmissionsCollection(collection))
-                    return Request.CreateResponse(HttpStatusCode.NotFound);
-
                 OpenContentModuleConfig module = OpenContentModuleConfig.Create(ActiveModule, PortalSettings);
+                if (module.Settings.Manifest.IsSubmissionsBlocked(collection))
+                    return Request.CreateResponse(HttpStatusCode.NotFound);
 
                 var manifest = module.Settings.Manifest;
                 if (manifest.AdditionalDataDefined(entity))
