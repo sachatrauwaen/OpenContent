@@ -85,7 +85,7 @@ namespace Satrabel.OpenContent.Components.Render
 
         public string ResolveUrl(string relativeFilePath)
         {
-            return VirtualPathUtility.ToAbsolute(relativeFilePath);
+            return page.ResolveUrl(relativeFilePath);
         }
 
         public void SetPageDescription(string metaDescription)
