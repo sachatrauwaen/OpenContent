@@ -247,26 +247,23 @@ namespace Satrabel.OpenContent.Components
         {
             // existance of settings.Template.Main has already been checked: we wouldn't be here if it doesn't exist
             // but still, we don't want to count on that too much
-            ps.PortalAlias = PortalAliasController.Instance.GetPortalAlias(ps.DefaultPortalAlias);
-
+            // By default we don't store a Url: GetDocUrl builds it at search time from TabId + QueryString,
+            // like DNN does for pages. That way it uses the scheme (https) and alias of the current request.
+            // With a single template we don't want to identify the content by id.
+            string queryString = settings.Template.IsListTemplate && settings.Template.Detail != null ? $"id={itemId}" : "";
             string url = null;
-            // Check if it is a single or list template 
-            if (settings.Template.IsListTemplate && settings.Template.Detail != null)
-            {
-                url = TestableGlobals.Instance.NavigateURL(modInfo.TabID, ps, "", $"id={itemId}");
-            }
-            else
-            {
-                // With a signle template we don't want to identify the content by id.
-                url = TestableGlobals.Instance.NavigateURL(modInfo.TabID, ps, "");
-            }
-            // chek if we have a dnnSearchUrl field
+
+            // check if we have a dnnSearchUrl field
             // if we have, we use the OpenContent url as default
             if (!string.IsNullOrEmpty(settings.Template?.Main?.DnnSearchUrl))
             {
+                ps.PortalAlias = PortalAliasController.Instance.GetPortalAlias(ps.DefaultPortalAlias);
+                var defaultUrl = string.IsNullOrEmpty(queryString)
+                    ? TestableGlobals.Instance.NavigateURL(modInfo.TabID, ps, "")
+                    : TestableGlobals.Instance.NavigateURL(modInfo.TabID, ps, "", queryString);
                 var dicForHbs = JsonUtils.JsonToDictionary(contentData.ToString());
                 var hbEngine = new HandlebarsEngine();
-                url = hbEngine.ExecuteWithoutFaillure(settings.Template.Main.DnnSearchUrl, dicForHbs, url);
+                url = hbEngine.ExecuteWithoutFaillure(settings.Template.Main.DnnSearchUrl, dicForHbs, defaultUrl);
             }
 
             // instanciate the search document
@@ -279,6 +276,7 @@ namespace Satrabel.OpenContent.Components
                 TabId = modInfo.TabID,
                 ModuleId = modInfo.ModuleID,
                 ModuleDefId = modInfo.ModuleDefID,
+                QueryString = queryString,
                 Url = url
             };
 
@@ -533,7 +531,18 @@ namespace Satrabel.OpenContent.Components
 
         public string GetDocUrl(SearchResult searchResult)
         {
-            return DnnUrlUtils.NavigateUrl(searchResult.TabId);
+            if (!string.IsNullOrEmpty(searchResult.Url))
+                return searchResult.Url;
+
+            // e.g. DNN's module-metadata document (moduleMetaData_<ModuleId>) has no TabId.
+            // Returning empty lets DNN fall back to the module's own tab.
+            if (searchResult.TabId <= 0)
+                return string.Empty;
+
+            var parameters = string.IsNullOrEmpty(searchResult.QueryString)
+                ? new string[0]
+                : searchResult.QueryString.Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries);
+            return DnnUrlUtils.NavigateUrl(searchResult.TabId, searchResult.CultureCode, PortalSettings.Current, Globals.glbDefaultPage, parameters);
         }
         #endregion
     }
